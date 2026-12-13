@@ -103,7 +103,11 @@ function sky(g, cx, cy, r, opts) {
   g.strokeStyle = '#3a3a3a'; g.lineWidth = 1;
   for (const e of [0, 30, 60]) { g.beginPath(); g.arc(cx, cy, r * (90 - e) / 90, 0, 7); g.stroke(); }
   g.beginPath(); g.moveTo(cx - r, cy); g.lineTo(cx + r, cy); g.moveTo(cx, cy - r); g.lineTo(cx, cy + r); g.stroke();
-  txt(g, 'N', cx, cy - r + 1, 10, '#888', 'center');
+  txt(g, 'N', cx + 4, cy - r + 1, 10, '#aaa');
+  txt(g, 'S', cx + 4, cy + r - 11, 10, '#aaa');
+  txt(g, 'E', cx + r - 7, cy + 2, 10, '#aaa');
+  txt(g, 'W', cx - r + 2, cy + 2, 10, '#aaa');
+  for (const e of [30, 60]) txt(g, e + '\u00b0', cx - 2, cy - r * (90 - e) / 90 + 1, 10, '#777', 'right');
   const t8 = new Set(top8());
   for (const s of plotted()) {
     const rr = r * (90 - s.el) / 90, a = s.az * Math.PI / 180;
@@ -116,11 +120,15 @@ function sky(g, cx, cy, r, opts) {
 function bars(g, x, y, w, rowH, list) {   // horizontal C/N0 bars
   list.forEach((s, i) => {
     const yy = y + i * rowH;
-    txt(g, name(s), x, yy, 10, CONST[s.c].c);
+    txt(g, name(s), x, yy + (rowH - 10) / 2, 10, CONST[s.c].c);
     const bw = Math.round((w - 46) * Math.min(s.cno, 55) / 55);
     g.fillStyle = s.used ? ORANGE : '#555'; g.fillRect(x + 26, yy + 1, bw, rowH - 3);
-    txt(g, String(s.cno), x + w, yy, 10, '#ddd', 'right');
+    txt(g, String(s.cno), x + w, yy + (rowH - 10) / 2, 10, '#ddd', 'right');
   });
+}
+function lcdKey(g) {   // constellation key, in the plot's free corners
+  const k = [['G', 'GPS', 2, 1], ['E', 'GAL', 2, 12], ['R', 'GLO', 2, 147], ['C', 'BDS', 2, 158], ['J', 'QZS', 140, 147], ['S', 'SBS', 140, 158]];
+  for (const [c, l, x, y] of k) txt(g, l, x, y, 10, CONST[c].c);
 }
 function iconWindow(g) {
   g.fillStyle = BG; g.fillRect(150, 0, 170, 20);
@@ -139,10 +147,11 @@ const LCD = {
   A: { name: 'Plot left, C/N0 bars right', keys: () => ['Next', lcd.labels ? 'No IDs' : 'IDs', '', ''],
     key(k) { if (k === 2) lcd.labels = !lcd.labels; },
     draw(g, f) {
-      sky(g, 84, 85, 80, {labels: lcd.labels ? 'all' : 'none'});
+      sky(g, 84, 85, 80, {labels: lcd.labels ? 'all' : 'none'}); lcdKey(g);
       txt(g, f.time, 174, 22, 16, '#fff', 'left', true); txt(g, 'UTC', 262, 26, 10, '#888');
       txt(g, f.loc, 174, 40, 12, ORANGE, 'left', true); txt(g, f.type + ' ' + f.used + '/' + f.seen, 316, 41, 10, '#ccc', 'right');
-      bars(g, 174, 56, 142, 10, top8());
+      txt(g, 'C/N0 (dB-Hz), top 8', 174, 56, 10, '#888');
+      bars(g, 174, 68, 144, 12.75, top8());
     }},
   B: { name: 'Two views: Sky / Signal (Soft Key 2)', keys: () => ['Next', lcd.view === 'sky' ? 'Signal' : 'Sky', '', ''],
     key(k) { if (k === 2) lcd.view = lcd.view === 'sky' ? 'signal' : 'sky'; },
@@ -180,11 +189,16 @@ const LCD = {
       });
     }},
 };
-function noRx(g) { txt(g, 'No GNSS Receiver', 75, 70, 16, ORANGE, 'center', true); }
+const PLOT_CENTRE = {A: [84, 85], B: [85, 85], C: [158, 96]};
+function noRx(g, v) { const [x, y] = PLOT_CENTRE[v]; g.fillStyle = BG; g.fillRect(x - 70, y - 12, 140, 22);
+  txt(g, 'No GNSS Receiver', x, y - 9, 14, ORANGE, 'center', true); }
+function noFix(g, v) { const [x, y] = PLOT_CENTRE[v]; g.fillStyle = BG; g.fillRect(x - 28, y - 9, 56, 18);
+  txt(g, 'No fix', x, y - 7, 12, ORANGE, 'center', true); }
 function drawLcd(cv, v) {
   const g = cv.getContext('2d'); g.setTransform(SC, 0, 0, SC, 0, 0);
   g.fillStyle = BG; g.fillRect(0, 0, W, H);
-  const f = fix(); LCD[v].draw(g, f); if (!f.rx) noRx(g);
+  const f = fix(); LCD[v].draw(g, f);
+  if (!(v === 'B' && lcd.view !== 'sky')) { if (!f.rx) noRx(g, v); else if (f.type === 'No fix') noFix(g, v); }
   iconWindow(g); legend(g, LCD[v].keys());
 }
 function press(v, k) {
@@ -222,7 +236,7 @@ function fixTable(f) {
 function barsHtml() {
   return '<h3>C/N0, top 8</h3><table>' + top8().map(s => `<tr><td style="color:${CONST[s.c].c};width:48px">${name(s)}</td>
    <td><div style="height:14px;width:${Math.min(s.cno, 55) / 55 * 100}%;background:${s.used ? 'var(--accent)' : '#999'}"></div></td>
-   <td style="width:70px">${s.cno} dB-Hz</td></tr>`).join('') + '</table>';
+   <td style="width:80px;white-space:nowrap">${s.cno} dB-Hz</td></tr>`).join('') + '</table>';
 }
 let webLcd = 'A';
 const WEB = {
