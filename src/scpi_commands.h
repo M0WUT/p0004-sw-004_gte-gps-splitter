@@ -398,7 +398,7 @@
  * form: set
  * syntax: APPLication:DISPlay:CLOCk:PRIMary:COLour <colour>|DEF
  * brief: Set the colour of the Primary clock in the Default and Seven Segment fonts.
- * details: An alias of the primaryClockColour Config Parameter. Nixie uses the Glow colour instead. When only one clock is shown because both give the same time, it takes the Primary colour. DEF is "#E1970C", the M0WUT orange.
+ * details: An alias of the primaryClockColour Config Parameter. Nixie uses the Glow colour instead. When only one clock is shown because both give the same time, it takes the Primary colour. DEF is GTE Core's Channel Colour 1, "#E1970C" (the M0WUT orange).
  * param: colour | string "#RRGGBB" or DEF | Colour as hex RGB
  * errors: -224
  * group: Clock
@@ -411,7 +411,7 @@
  * brief: Read the colour of the Primary clock.
  * response: String "#RRGGBB"
  * group: Clock
- * example: APPL:DISP:CLOC:PRIM:COL? | "#E1970C" | The default M0WUT orange.
+ * example: APPL:DISP:CLOC:PRIM:COL? | "#E1970C" | The default, Channel Colour 1.
  */
 
 /** @scpi
@@ -419,7 +419,7 @@
  * form: set
  * syntax: APPLication:DISPlay:CLOCk:SECondary:COLour <colour>|DEF
  * brief: Set the colour of the Secondary clock in the Default and Seven Segment fonts.
- * details: An alias of the secondaryClockColour Config Parameter. Nixie uses the Glow colour instead. When only one clock is shown because both give the same time, it takes the Primary colour. DEF is "#FFFFFF".
+ * details: An alias of the secondaryClockColour Config Parameter. Nixie uses the Glow colour instead. When only one clock is shown because both give the same time, it takes the Primary colour. DEF is GTE Core's Channel Colour 2, "#8BC34A" (light green).
  * param: colour | string "#RRGGBB" or DEF | Colour as hex RGB
  * errors: -224
  * group: Clock
@@ -432,7 +432,7 @@
  * brief: Read the colour of the Secondary clock.
  * response: String "#RRGGBB"
  * group: Clock
- * example: APPL:DISP:CLOC:SEC:COL? | "#FFFFFF" | The default white.
+ * example: APPL:DISP:CLOC:SEC:COL? | "#8BC34A" | The default, Channel Colour 2.
  */
 
 /** @scpi
