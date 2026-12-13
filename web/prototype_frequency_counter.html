@@ -68,8 +68,8 @@ details pre{background:#333;padding:8px;font-size:12px;overflow:auto}
 // ---------- simulated Frequency Counter (the measurement model from #5) ----------
 const GATES = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000];
 const OK = '#4caf50', WARN = '#ffb300', BAD = '#e53935';
-// Channel Colours, skipping the orange as the rest of this Instrument does: light green, light blue.
-const CH = [{id: 'A', col: '#8bc34a'}, {id: 'B', col: '#03a9f4'}];
+// GTE Core's Channel Colours 1 and 2: M0WUT orange, light green.
+const CH = [{id: 'A', col: '#e1970c'}, {id: 'B', col: '#8bc34a'}];
 let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 const SRC = {   // [name, nominal Hz, random walk Hz per s]
   ref10: ['10 MHz reference (GPSDO)', 10e6 + 0.0031, 0],
@@ -136,7 +136,7 @@ function stepGate(c, d, wrap) {   // d = ±1 along Auto, 1, 2, 5 … 1000
 
 // ---------- LCD drawing (logical 320 x 170) ----------
 const W = 320, H = 170, SC = 3, ORANGE = '#E1970C', BG = '#080808';
-const lcd = {legend: true, lastKey: 0, autoHide: true, showIW: true, sel: 0, focus: 0, pop: '', popT: 0};
+const lcd = {full: true, legend: true, lastKey: 0, autoHide: true, showIW: true, sel: 0, focus: 0, pop: '', popT: 0};
 const font = (px, bold) => (bold ? 'bold ' : '') + px + 'px Montserrat, Arial, sans-serif';
 function txt(g, s, x, y, px, col, align, bold) {
   g.font = font(px, bold); g.fillStyle = col; g.textAlign = align || 'left'; g.textBaseline = 'top'; g.fillText(s, x, y);
@@ -151,6 +151,18 @@ function drawReading(g, s, x, y, maxW, maxPx, col) {
   g.font = font(px, true); const a = g.measureText(num).width;
   txt(g, u, x + a + 4, y + px * .4, Math.round(px * .55), col, 'left', true);
   return px;
+}
+function txtW(g, s, x, y, px, col) { txt(g, s, x, y, px, col); return x + g.measureText(s).width; }
+// LCD A: digits centred in the band from yTop, at most hMax px tall (Arial digits are about 0.72 em),
+// as wide as fits maxW with the unit at 0.4 size after them.
+function bigReading(g, s, x, yTop, maxW, hMax, col) {
+  const [num, u] = s.r === null ? ['- - -', ''] : fmt(s.r, s.gate);
+  let px = Math.floor(hMax / .72);
+  for (; px > 8; px--) { g.font = font(px, true); const a = g.measureText(num).width; g.font = font(Math.round(px * .4), true);
+    if (a + 3 + g.measureText(u).width <= maxW) break; }
+  const yb = Math.round(yTop + (hMax + .72 * px) / 2); g.textBaseline = 'alphabetic'; g.textAlign = 'left';
+  g.font = font(px, true); g.fillStyle = s.r === null ? '#555' : col; g.fillText(num, x, yb);
+  const a = g.measureText(num).width; g.font = font(Math.round(px * .4), true); g.fillStyle = col; g.fillText(u, x + a + 3, yb);
 }
 function tag(g, c, x, y, sz) {
   g.fillStyle = c.col; g.beginPath(); g.roundRect(x, y, sz, sz, 3); g.fill();
@@ -188,16 +200,21 @@ function popup(g) {   // what a Gate key just did
 }
 const pop = s => { lcd.pop = s; lcd.popT = Date.now(); };
 const LCD = {
-  A: { name: 'Two equal rows; Soft Key 2 / 3 step Gate A / B round a loop', keys: () => ['Next', 'Gate A', 'Gate B', ''],
+  A: { name: 'Two equal rows, readings as large as fit; Soft Key 2 / 3 step Gate A / B round a loop', keys: () => ['Next', 'Gate A', 'Gate B', ''],
     key(k) { if (k === 2 || k === 3) { const c = CH[k - 2]; stepGate(c, 1, true); pop('Gate ' + c.id + ': ' + gName(c.gateSet)); } },
+    // No title: each row is a compact status line (kept left of the Icon Window, x < 146)
+    // over a reading as large as the row allows, full width.
     draw(g) {
-      txt(g, 'Frequency Counter', 4, 4, 12, ORANGE, 'left', true);
+      const rh = lcd.full ? 85 : 70;
       CH.forEach((c, i) => {
-        const s = st(c), y = 22 + i * 60;
-        if (i) { g.fillStyle = '#2a2a2a'; g.fillRect(0, y - 2, 320, 1); }
-        tag(g, c, 4, y + 6, 16);
-        drawReading(g, s, 26, y + 2, 290, 30, c.col);
-        statusLine(g, s, 26, y + 38, 290, 12);
+        const s = st(c), y = i * rh;
+        if (i) { g.fillStyle = '#2a2a2a'; g.fillRect(0, y, 320, 1); }
+        tag(g, c, 4, y + 3, 14);
+        let x = txtW(g, s.gateLabel, 22, y + 4, 11, '#ccc') + 8;
+        if (s.state === 'FILL') { bar(g, x, y + 7, 40, 5, s.have / s.gate); txt(g, s.have + ' / ' + s.gate + ' s', x + 46, y + 4, 11, WARN); }
+        else if (s.state === 'VALID') txt(g, res(s.gate), x, y + 4, 11, '#888');
+        else txt(g, s.text, x, y + 4, 11, s.col, 'left', true);
+        bigReading(g, s, 4, y + 19, 312, rh - 22, c.col);
       });
     }},
   B: { name: 'Reading left, Gate box right; Soft Key 2 picks A or B, 3 / 4 are Gate − / +',
@@ -316,11 +333,13 @@ function build() {
       <canvas class="lcd" id="cv" width="${W * SC}" height="${H * SC}"></canvas>
       <div class="keys">${[1, 2, 3, 4].map(k => `<button data-k="${k}">Soft Key ${k}</button>`).join('')}</div>
       <div class="opts"><label><input type="checkbox" id="ah" ${lcd.autoHide ? 'checked' : ''}> Legend hides after 5 s</label>
-      <label><input type="checkbox" id="iw" ${lcd.showIW ? 'checked' : ''}> Outline the Icon Window</label></div>
+      <label><input type="checkbox" id="iw" ${lcd.showIW ? 'checked' : ''}> Outline the Icon Window</label>
+      <label><input type="checkbox" id="full" ${lcd.full ? 'checked' : ''}> LCD A: rows use the full 170 px (the legend covers Input B for 5 s)</label></div>
       <details><summary>State: both channels</summary><pre id="state"></pre></details></div>`;
     root.querySelectorAll('.keys button').forEach(b => b.onclick = () => press(v, +b.dataset.k));
     document.getElementById('ah').onchange = e => { lcd.autoHide = e.target.checked; lcd.legend = true; lcd.lastKey = Date.now(); };
     document.getElementById('iw').onchange = e => lcd.showIW = e.target.checked;
+    document.getElementById('full').onchange = e => lcd.full = e.target.checked;
   } else {
     root.innerHTML = `${simPanel()}<nav class="tabs">${['Sky', 'Azimuth History', 'Receiver', 'Satellites', 'Clock', 'Counter', 'Settings']
       .map((t, i) => `<span class="tab ${i === 5 ? 'active' : ''}">${t}</span>`).join('')}</nav>
