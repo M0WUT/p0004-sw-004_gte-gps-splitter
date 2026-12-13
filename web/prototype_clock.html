@@ -155,6 +155,26 @@ const STACK = '1234567890';   // unlit cathodes, all visible behind the lit one
 const NX = {tube: {tw: .56, tg: .05}, top: {tw: .66, tg: .03}, bare: {tw: .44, tg: .06}}, NCW = 0.16;
 function mNix(s, h) { const n = NX[cfg.nixie]; let w = 0; for (const ch of s) w += ch === ':' ? NCW : n.tw; return (w + n.tg * (s.length - 1)) * h; }
 function mix(c, t) { const n = parseInt(c.slice(1), 16), f = v => Math.round(v + (255 - v) * t); return `rgb(${f(n >> 16)},${f(n >> 8 & 255)},${f(n & 255)})`; }
+// Side-view glass envelope: exhaust pip on top of the dome, a highlight streak down the glass,
+// and the darker base seal at the bottom. Leaves the body as the clip region.
+function envelope(g, x, y, w, h) {
+  const pw = w * .14, ph = h * .05, by = y + ph, bh = h - ph, lw = Math.max(0.5, h * 0.012);
+  // pip: a short glass nub where the tube was sealed
+  g.fillStyle = '#1a1612'; g.strokeStyle = '#4a423b'; g.lineWidth = lw;
+  g.beginPath(); g.moveTo(x + w / 2 - pw / 2, by + ph * .6); g.lineTo(x + w / 2 - pw * .3, y + ph * .25);
+  g.quadraticCurveTo(x + w / 2, y - ph * .15, x + w / 2 + pw * .3, y + ph * .25); g.lineTo(x + w / 2 + pw / 2, by + ph * .6); g.fill(); g.stroke();
+  // glass body
+  const gr = g.createLinearGradient(x, 0, x + w, 0); gr.addColorStop(0, '#1b1612'); gr.addColorStop(.5, '#0c0a08'); gr.addColorStop(1, '#1b1612');
+  g.fillStyle = gr; g.beginPath(); g.roundRect(x, by, w, bh, [w / 2, w / 2, w * .06, w * .06]); g.fill();
+  g.strokeStyle = '#4a423b'; g.stroke(); g.save(); g.clip();
+  // base seal
+  g.fillStyle = '#050403'; g.fillRect(x, by + bh * .93, w, bh * .07);
+  g.fillStyle = 'rgba(160,140,120,0.25)'; g.fillRect(x, by + bh * .93, w, Math.max(0.4, h * .006));
+  // highlight streak on the left of the glass
+  const hl = g.createLinearGradient(x + w * .1, 0, x + w * .24, 0); hl.addColorStop(0, 'rgba(255,255,255,0)'); hl.addColorStop(.5, 'rgba(255,255,255,0.07)'); hl.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = hl; g.beginPath(); g.roundRect(x + w * .1, by + bh * .14, w * .14, bh * .7, w * .07); g.fill();
+  g.restore(); g.beginPath(); g.roundRect(x, by, w, bh * .93, [w / 2, w / 2, 0, 0]); g.clip();
+}
 function wire(g, d, gx, gy, gw, gh) { g.beginPath(); g.save(); g.translate(gx, gy); g.scale(gw, gh); WIRE[d](g); g.restore(); g.stroke(); }
 function drawNix(g, s, x, y, h, col) {
   const n = NX[cfg.nixie], w = n.tw * h, lw = Math.max(0.5, h * 0.022), lit = cfg.source !== 'none'; let cx = x;
@@ -167,9 +187,7 @@ function drawNix(g, s, x, y, h, col) {
     }
     g.save();
     if (cfg.nixie === 'tube') {   // side-view tube, IN-14 style: domed top, flat base
-      const gr = g.createLinearGradient(cx, 0, cx + w, 0); gr.addColorStop(0, '#17130f'); gr.addColorStop(.5, '#0d0b09'); gr.addColorStop(1, '#17130f');
-      g.fillStyle = gr; g.beginPath(); g.roundRect(cx, y, w, h, [w * 0.45, w * 0.45, w * 0.08, w * 0.08]); g.fill();
-      g.strokeStyle = '#3a3430'; g.lineWidth = Math.max(0.5, h * 0.012); g.stroke(); g.clip();
+      envelope(g, cx, y, w, h);
     } else if (cfg.nixie === 'top') {   // top-view tube, IN-12 style: round glass, hex mesh in front
       const r = w / 2, cy = y + h / 2;
       const gr = g.createRadialGradient(cx + r, cy, r * .2, cx + r, cy, r); gr.addColorStop(0, '#120e0b'); gr.addColorStop(1, '#1d1814');
@@ -203,14 +221,12 @@ function drawTime(g, s, x, y, h, kind) {
   if (cfg.font === 'nixie') drawNix(g, s, x, y, h, col); else if (cfg.font === 'default') drawDef(g, s, x, y, h, col); else seg7(g, s, x, y, h, col);
 }
 // HH:MM large, :SS small and bottom-aligned; AM/PM sits above the seconds in 12 h.
-const SS = 0.42, APW = 0.36;
-function apTube(g, ap, x, y, h) {   // a narrow symbol tube (IN-19 style) for AM/PM
-  const w = APW * h; g.save();
-  g.fillStyle = '#100d0b'; g.beginPath(); g.roundRect(x, y, w, h, [w * .45, w * .45, w * .1, w * .1]); g.fill();
-  g.strokeStyle = '#3a3430'; g.lineWidth = Math.max(0.5, h * 0.012); g.stroke();
-  g.font = `${(h * .16).toFixed(2)}px Arial, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
-  ['AM', 'PM'].forEach(t => { g.fillStyle = 'rgba(150,130,110,0.15)'; g.fillText(t, x + w / 2, y + h * .55); });
-  if (ap) { const col = cfg.col.nixie; g.shadowColor = col; g.shadowBlur = h * .15; g.fillStyle = mix(col, .4); g.fillText(ap, x + w / 2, y + h * .55); }
+const SS = 0.42, APW = 0.3;
+function apTube(g, ap, x, y, h) {   // AM/PM as glowing text after the last tube, no tube of its own
+  if (!ap) return; const col = cfg.col.nixie; g.save();
+  g.font = `bold ${(h * .17).toFixed(2)}px Arial, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.shadowColor = col; g.shadowBlur = h * .12; g.fillStyle = col; g.fillText(ap, x + APW * h / 2, y + h * .55);
+  g.shadowBlur = h * .03; g.fillStyle = mix(col, .45); g.fillText(ap, x + APW * h / 2, y + h * .55);
   g.restore();
 }
 function bigMinutes(g, c, x, y, h) {
@@ -310,7 +326,7 @@ function webHtml() {
 }
 
 // ---------- shell ----------
-const VARIANTS = {'lcd-tube': 'LCD, Nixie style: side-view tubes (IN-14)', 'lcd-top': 'LCD, Nixie style: top-view tubes (IN-12)',
+const VARIANTS = {'lcd-tube': 'LCD, Nixie style: side-view tubes (IN-14) — chosen', 'lcd-top': 'LCD, Nixie style: top-view tubes (IN-12)',
   'lcd-bare': 'LCD, Nixie style: glow only, no glass', 'web': 'Web page'};
 const KEYS = Object.keys(VARIANTS);
 let variant = new URLSearchParams(location.search).get('variant'); if (!KEYS.includes(variant)) variant = 'lcd-tube';
