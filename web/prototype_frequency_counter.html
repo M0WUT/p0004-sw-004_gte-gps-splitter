@@ -156,26 +156,29 @@ function txtW(g, s, x, y, px, col) { txt(g, s, x, y, px, col); return x + g.meas
 // LCD A: digits centred in the band from yTop, at most hMax px tall (Arial digits are about 0.72 em),
 // as wide as fits maxW with the unit at 0.4 size after them.
 function bigReading(g, s, x, yTop, maxW, hMax, col) {
-  const [num, u] = s.r === null ? ['- - -', ''] : fmt(s.r, s.gate);
-  let px = Math.floor(hMax / .72);
+  // No PPS / No GNSS time take the reading's place, in red; filling shows dashes.
+  const lost = s.state === 'NOPPS' || s.state === 'NOTIME';
+  const [num, u] = lost ? [s.text, ''] : s.r === null ? ['- - -', ''] : fmt(s.r, s.gate);
+  if (lost) col = BAD;
+  let px = Math.floor(hMax * (lost ? .45 : 1) / .72);
   for (; px > 8; px--) { g.font = font(px, true); const a = g.measureText(num).width; g.font = font(Math.round(px * .4), true);
     if (a + 3 + g.measureText(u).width <= maxW) break; }
   const yb = Math.round(yTop + (hMax + .72 * px) / 2); g.textBaseline = 'alphabetic'; g.textAlign = 'left';
-  g.font = font(px, true); g.fillStyle = s.r === null ? '#555' : col; g.fillText(num, x, yb);
+  g.font = font(px, true); g.fillStyle = s.r === null && !lost ? '#555' : col; g.fillText(num, x, yb);
   const a = g.measureText(num).width; g.font = font(Math.round(px * .4), true); g.fillStyle = col; g.fillText(u, x + a + 3, yb);
 }
 function tag(g, c, x, y, sz) {
   g.fillStyle = c.col; g.beginPath(); g.roundRect(x, y, sz, sz, 3); g.fill();
   txt(g, c.id, x + sz / 2, y + sz * .15, Math.round(sz * .8), '#000', 'center', true);
 }
-function bar(g, x, y, w, h, frac) {
-  g.fillStyle = '#2a2a2a'; g.fillRect(x, y, w, h); g.fillStyle = ORANGE; g.fillRect(x, y, w * frac, h);
+function bar(g, x, y, w, h, frac, col) {
+  g.fillStyle = '#2a2a2a'; g.fillRect(x, y, w, h); g.fillStyle = col || ORANGE; g.fillRect(x, y, w * frac, h);
 }
 // Gate text, fill progress or state, on one line.
-function statusLine(g, s, x, y, w, px) {
+function statusLine(g, s, x, y, w, px, col) {
   txt(g, 'Gate ' + s.gateLabel, x, y, px, '#ccc');
-  if (s.state === 'FILL') { bar(g, x + w * .42, y + px * .3, w * .3, px * .5, s.have / s.gate);
-    txt(g, s.have + ' / ' + s.gate + ' s', x + w, y, px, WARN, 'right'); }
+  if (s.state === 'FILL') { bar(g, x + w * .42, y + px * .3, w * .3, px * .5, s.have / s.gate, col);
+    txt(g, s.have + ' / ' + s.gate + ' s', x + w, y, px, '#ccc', 'right'); }
   else if (s.state === 'VALID') txt(g, res(s.gate), x + w, y, px, '#888', 'right');
   else txt(g, s.text, x + w, y, px, s.col, 'right', true);
 }
@@ -210,11 +213,14 @@ const LCD = {
         const s = st(c), y = i * rh;
         if (i) { g.fillStyle = '#2a2a2a'; g.fillRect(0, y, 320, 1); }
         tag(g, c, 4, y + 3, 14);
-        let x = txtW(g, s.gateLabel, 22, y + 4, 11, '#ccc') + 8;
-        if (s.state === 'FILL') { bar(g, x, y + 7, 40, 5, s.have / s.gate); txt(g, s.have + ' / ' + s.gate + ' s', x + 46, y + 4, 11, WARN); }
-        else if (s.state === 'VALID') txt(g, res(s.gate), x, y + 4, 11, '#888');
-        else txt(g, s.text, x, y + 4, 11, s.col, 'left', true);
-        bigReading(g, s, 4, y + 19, 312, rh - 22, c.col);
+        // One item only, so the line never reaches the Icon Window (longest: "999 / 1000 s" + bar,
+        // "Auto (1000 s)"). The resolution is left out: the digits shown are exactly what the Gate resolves.
+        if (s.state === 'FILL') { const x = txtW(g, s.have + ' / ' + s.gate + ' s', 22, y + 4, 11, '#ccc') + 6;
+          bar(g, x, y + 7, 40, 5, s.have / s.gate, c.col); }
+        else if (s.state === 'VALID') txt(g, s.gateLabel, 22, y + 4, 11, '#ccc');
+        else if (s.state === 'OVER') txt(g, 'Over range', 22, y + 4, 11, BAD, 'left', true);
+        else txt(g, s.gateLabel, 22, y + 4, 11, '#ccc');
+        bigReading(g, s, 4, y + 19, 312, rh - 22, s.state === 'OVER' ? BAD : c.col);
       });
     }},
   B: { name: 'Reading left, Gate box right; Soft Key 2 picks A or B, 3 / 4 are Gate − / +',
@@ -246,7 +252,7 @@ const LCD = {
       const c = CH[lcd.focus], o = CH[1 - lcd.focus], s = st(c), so = st(o);
       tag(g, c, 4, 3, 15); txt(g, 'Input ' + c.id, 24, 4, 12, c.col, 'left', true);
       drawReading(g, s, 4, 28, 312, 44, c.col);
-      statusLine(g, s, 4, 80, 312, 13);
+      statusLine(g, s, 4, 80, 312, 13, c.col);
       g.fillStyle = '#2a2a2a'; g.fillRect(0, 103, 320, 1);
       tag(g, o, 4, 112, 13);
       const [num, u] = so.r === null ? ['- - -', ''] : fmt(so.r, so.gate);
@@ -272,7 +278,7 @@ const readingHtml = (s, c) => { const [n, u] = s.r === null ? ['- - -', ''] : fm
 const gateSelect = c => `<select data-gate="${c.id}">${gateList.map(v => `<option value="${v}" ${v === c.gateSet ? 'selected' : ''}>${gName(v)}</option>`).join('')}</select>`;
 const gateSeg = c => `<span class="seg">${gateList.map(v => `<button data-seg="${c.id}" data-v="${v}" class="${v === c.gateSet ? 'on' : ''}">${v === 'AUTO' ? 'Auto' : v}</button>`).join('')}</span>`;
 const limitSelect = () => `<label>Auto Gate limit <select id="lim">${GATES.map(v => `<option ${v === sim.limit ? 'selected' : ''}>${v}</option>`).join('')}</select> s</label>`;
-const fillHtml = s => s.state === 'FILL' ? `<div class="bar"><i style="width:${100 * s.have / s.gate}%"></i></div>` : '';
+const fillHtml = (s, c) => s.state === 'FILL' ? `<div class="bar"><i style="width:${100 * s.have / s.gate}%;background:${c.col}"></i></div>` : '';
 function trend(c) {   // last 10 min of the displayed reading, relative to the newest
   const v = c.hist.map((r, i) => [i, r]).filter(([, r]) => r !== null);
   if (v.length < 2) return `<svg class="trend"></svg><div class="muted">Collecting…</div>`;
@@ -289,17 +295,17 @@ const WEB = {
       ${readingHtml(s, c)}
       <div class="row"><label>Gate ${gateSelect(c)}</label>
         <span class="muted">${s.state === 'FILL' ? `filling ${s.have} / ${s.gate} s` : c.gateSet === 'AUTO' ? `Auto has reached ${s.gate} s` : ''}
-        ${s.r !== null ? ' &middot; resolves ' + res(s.gate) : ''}</span></div>${fillHtml(s)}</div>`; }).join('')}</div>
+        ${s.r !== null ? ' &middot; resolves ' + res(s.gate) : ''}</span></div>${fillHtml(s, c)}</div>`; }).join('')}</div>
       <div class="row">${limitSelect()}</div>` },
   B: { name: 'Readings over 10-minute trends, Gate as a button row', html: () => `<div class="sec">${CH.map(c => { const s = st(c); return `
       <div><div class="row" style="margin:0"><b style="color:${c.col}">Input ${c.id}</b>${badge(s)}
         <span class="muted">Gate ${s.gateLabel}${s.state === 'FILL' ? `, ${s.have} / ${s.gate} s` : s.r !== null ? ', ' + res(s.gate) : ''}</span></div>
-      ${readingHtml(s, c)}${fillHtml(s)}<div class="row">${gateSeg(c)}</div><div style="margin-top:10px">${trend(c)}</div></div>`; }).join('')}</div>
+      ${readingHtml(s, c)}${fillHtml(s, c)}<div class="row">${gateSeg(c)}</div><div style="margin-top:10px">${trend(c)}</div></div>`; }).join('')}</div>
       <div class="row">${limitSelect()}</div>` },
   C: { name: 'One table, a row per channel', html: () => `<table><tr><th>Input</th><th>Reading</th><th>State</th><th>Gate</th><th>Gate in use</th><th>Resolution</th></tr>
       ${CH.map(c => { const s = st(c); return `<tr><td><b style="color:${c.col}">${c.id}</b></td>
         <td style="font-size:1.6rem;font-weight:bold;white-space:nowrap;color:${s.r === null ? '#999' : c.col}">${s.r === null ? '- - -' : fmt(s.r, s.gate).join(' ')}</td>
-        <td>${badge(s)}${fillHtml(s)}</td><td>${gateSelect(c)}</td><td>${s.state === 'FILL' ? s.have + ' / ' + s.gate : s.gate} s${c.gateSet === 'AUTO' ? ' (Auto)' : ''}</td>
+        <td>${badge(s)}${fillHtml(s, c)}</td><td>${gateSelect(c)}</td><td>${s.state === 'FILL' ? s.have + ' / ' + s.gate : s.gate} s${c.gateSet === 'AUTO' ? ' (Auto)' : ''}</td>
         <td>${s.r !== null ? res(s.gate) : '–'}</td></tr>`; }).join('')}</table>
       <div class="row">${limitSelect()}</div>` },
 };
@@ -368,9 +374,13 @@ function render() {
     CH.map(c => JSON.stringify({...st(c), history: avail(c) + ' s', source: SRC[c.src][0]})).join('\n');
 }
 let timer; function restart() { clearInterval(timer); timer = setInterval(() => { tick(); if (!variant.startsWith('lcd')) render(); }, 1000 / sim.speed); }
-// ?warm=N runs N PPS ahead, so long Gates are already full when the page opens.
+// ?warm=N runs N PPS ahead, so long Gates are already full when the page opens. ?gateA= / ?gateB= set a Gate (AUTO or seconds).
+// ?srcA= / ?srcB= pick an input (a key of SRC); ?pps=nopps or notime.
+{ const q = new URLSearchParams(location.search); for (const c of CH) { const v = q.get('gate' + c.id); if (v) setGate(c, v === 'AUTO' ? 'AUTO' : +v);
+  if (SRC[q.get('src' + c.id)]) c.src = q.get('src' + c.id); } }
 for (let i = +new URLSearchParams(location.search).get('warm') || 0; i > 0; i--) tick();
 restart();
+if (['nopps', 'notime'].includes(new URLSearchParams(location.search).get('pps'))) sim.pps = new URLSearchParams(location.search).get('pps');
 setInterval(() => { if (variant.startsWith('lcd')) render(); }, 100);
 build();
 </script>
