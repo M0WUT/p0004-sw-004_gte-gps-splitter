@@ -2,7 +2,7 @@
 <!--
   PROTOTYPE: throwaway. Lives on branch prototype/clock-page, never on main.
   Map ticket "Prototype: Clock page" (#10).
-  Three LCD variants (320 x 170, drawn at x3) and three web variants of the Clock page,
+  Four LCD variants (320 x 170, drawn at x3) and three web variants of the Clock page,
   switchable with ?variant= and the floating bar (or the arrow keys).
   Clock font (a knob): Default (Montserrat, GTE Core's font, as large as fits), Seven Segment
   (drawn segment by segment) or Nixie (one tube per digit, glowing in the chosen colour).
@@ -238,6 +238,21 @@ const LCD = {
       drawTime(g, c.hms, 318 - w, y0 + (rh - h) / 2, h, c.kind);
     });
   } },
+  D: { name: 'Equal rows, big HH:MM with small seconds', draw(g) {
+    const cs = clocks(); if (!cs.length) return empty(g);
+    if (cs.length === 1) {   // one clock: as C on its own
+      const c = cs[0]; corner(g, c.label, c.date);
+      const room = bottom() - 22, h = Math.floor(Math.min(room - 4, 316 / bigMinW(1))), w = bigMinW(h);
+      bigMinutes(g, c.hms, (320 - w) / 2, 22 + (room - h) / 2, h, c.kind); return;
+    }
+    corner(g, '', cs[0].date);
+    const top = 22, rh = (bottom() - top) / cs.length;
+    cs.forEach((c, i) => {
+      const y0 = top + i * rh, h = Math.floor(Math.min(rh - 6, 280 / bigMinW(1))), w = bigMinW(h);
+      txt(g, c.label, 2, y0 + rh / 2 - 7, 13, '#fff', 'left', true);
+      bigMinutes(g, c.hms, 318 - w, y0 + (rh - h) / 2, h, c.kind);
+    });
+  } },
   B: { name: 'Primary clock large, secondary line below', draw(g) {
     const cs = clocks(); if (!cs.length) return empty(g);
     const [p, s] = cs; corner(g, p.label, p.date);
@@ -307,6 +322,8 @@ const WEB = {
     return `<div class="cards">${cs.map((c, i) => `<div class="card"><h3><b>${c.label}</b>${c.kind === 'local' ? 'local time' : c.kind === 'utc' ? 'Coordinated Universal Time' : 'local time is UTC'}</h3>
       <canvas data-i="${i}"></canvas><div class="meta"><span>${cfg.date ? c.date : ''}</span>${badge()}</div></div>`).join('')}</div>`;
   }, after() { const cs = clocks(); document.querySelectorAll('#web canvas').forEach(cv => webSeg(cv, cs[+cv.dataset.i].hms, 160, false, cs[+cv.dataset.i].kind)); } },
+  C: { name: 'Cards side by side, small seconds (as LCD D)', html() { return WEB.A.html(); },
+    after() { const cs = clocks(); document.querySelectorAll('#web canvas').forEach(cv => webSeg(cv, cs[+cv.dataset.i].hms, 160, true, cs[+cv.dataset.i].kind)); } },
   B: { name: 'Hero clock, secondary below (as LCD B)', html() {
     const cs = clocks(); if (!cs.length) return emptyWeb; const [p, s] = cs;
     return `<div class="hero"><div class="meta" style="margin:0 0 10px"><span><b style="font-size:1.4rem;color:#fff">${p.label}</b>&nbsp;&nbsp;${cfg.date ? p.date : ''}</span>${badge()}</div>
@@ -315,8 +332,8 @@ const WEB = {
 };
 
 // ---------- shell ----------
-const KEYS = ['lcd-A', 'lcd-B', 'lcd-C', 'web-A', 'web-B'];
-let variant = new URLSearchParams(location.search).get('variant'); if (!KEYS.includes(variant)) variant = 'lcd-B';
+const KEYS = ['lcd-D', 'lcd-A', 'lcd-B', 'lcd-C', 'web-C', 'web-A', 'web-B'];
+let variant = new URLSearchParams(location.search).get('variant'); if (!KEYS.includes(variant)) variant = 'lcd-D';
 const label = v => { const [kd, l] = v.split('-'); return (kd === 'lcd' ? 'LCD ' : 'Web ') + l + ' (' + (kd === 'lcd' ? LCD : WEB)[l].name + ')'; };
 function setVariant(v) { variant = v; history.replaceState(null, '', '?variant=' + v); build(); }
 function cycle(d) { setVariant(KEYS[(KEYS.indexOf(variant) + d + KEYS.length) % KEYS.length]); }
