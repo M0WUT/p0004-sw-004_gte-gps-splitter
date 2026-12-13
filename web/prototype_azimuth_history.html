@@ -121,7 +121,7 @@ function colour(v) {
   const t = Math.max(0, Math.min(1, (v - 18) / (46 - 18)));   // red -> amber -> green
   const h = t * 120; return `hsl(${h},75%,${45 + t * 5}%)`;
 }
-let R0 = 20, R1 = 45;   // radial / vertical scale of C/N0, dB-Hz: R0 at the centre, R1 at the edge (higher clips to the edge)
+let R0 = 15, R1 = 50;   // radial / vertical scale of C/N0, dB-Hz: R0 at the centre, R1 at the edge (higher clips to the edge)
 const frac = v => Math.max(0.06, Math.min(1, (v - R0) / (R1 - R0)));
 function dur(s) { const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60);
   return h >= 24 ? Math.floor(h / 24) + ' d ' + (h % 24) + ' h' : h ? h + ' h ' + m + ' min' : m + ' min ' + (s % 60) + ' s'; }
@@ -166,7 +166,7 @@ function smooth() {
 function polar(g, cx, cy, R, web) {
   const {r, bins: bs} = smooth(), lw = web ? 2 : 1;
   g.lineWidth = lw; g.strokeStyle = web ? '#555' : '#3a3a3a';
-  for (const v of [25, 35, 45]) { g.beginPath(); g.arc(cx, cy, R * lin(v), 0, 7); g.stroke(); }
+  for (const v of [25, 35, 45, 50]) { g.beginPath(); g.arc(cx, cy, R * lin(v), 0, 7); g.stroke(); }   // 50 is the edge
   g.beginPath();
   for (let az = 0; az < 180; az += 45) {   // dividers every 45 degrees
     const L = R;   // dividers run all the way to the edge ring
@@ -212,7 +212,9 @@ function polar(g, cx, cy, R, web) {
   for (const b of bs) if (b.avg === null) { g.beginPath(); g.arc(cx, cy, R + (web ? 4 : 1), (b.from - 90) * D2R, (b.to - 90) * D2R); g.stroke(); }
   g.setLineDash([]);
   const fs = web ? 12 : 8, col = web ? '#bbb' : '#777';
-  for (const v of [25, 35]) txt(g, String(v), cx - 2, cy - R * lin(v) - fs - 1, fs, col, 'right');   // left of the N line, as on the sky plot
+  // Ring labels: left of the N line, as on the sky plot, with the same dark halo as N/E/S/W.
+  g.font = fs + 'px Montserrat, Arial, sans-serif'; g.textAlign = 'right'; g.textBaseline = 'top'; g.strokeStyle = web ? '#1e1e1e' : BG; g.lineWidth = 3; g.lineJoin = 'round'; g.fillStyle = col;
+  for (const v of [25, 35, 45]) { const y = cy - R * lin(v) - fs - 1; g.strokeText(String(v), cx - 2, y); g.fillText(String(v), cx - 2, y); }
   // N/E/S/W: each centred (both ways) at the same distance from the plot's centre.
   // On the LCD they sit just inside the edge ring, over the data, with a dark halo so they stay legible.
   const d = web ? R + 14 : R - 8, fpx = web ? 14 : 10;
@@ -414,8 +416,7 @@ function knobsHtml() {
    ${sel('ke', 'Count satellites', knobs.elMax, [[90, 'at any elevation'], [45, 'below 45°'], [30, 'below 30°'], [20, 'below 20°']])}
    ${sel('kg', 'A: gradient', knobs.grad, [['fade', 'radius colours, fading in to the edge'], ['radius', 'by radius (C/N0 level)'], ['direction', 'by direction (each bearing\'s average)']])}
    <label><input type="checkbox" id="ko" ${knobs.outline ? 'checked' : ''}> A: outline</label>
-   ${sel('kr', 'Plot centre', R0, [[15, '15 dB-Hz'], [20, '20 dB-Hz']])}
-   ${sel('kc', 'A0/B/C colour', knobs.colour, [['bands', 'quality bands'], ['ramp', 'continuous ramp']])}
+      ${sel('kc', 'A0/B/C colour', knobs.colour, [['bands', 'quality bands'], ['ramp', 'continuous ramp']])}
    <label><input type="checkbox" id="ks" ${knobs.sbas ? 'checked' : ''}> Include SBAS (geostationary)</label>
    <label><input type="checkbox" id="kf" ${knobs.confirm ? 'checked' : ''}> Reset asks to confirm</label></div>
    <div class="opts">${sel('sc', 'Scenario', scenario, [['normal', 'GNSS Receiver present'], ['norx', 'No GNSS Receiver']])}
@@ -424,7 +425,7 @@ function knobsHtml() {
 function wireKnobs() {
   const on = (id, f) => { const el = document.getElementById(id); if (el) el.onchange = e => { f(e.target); render(); }; };
   on('kb', t => knobs.bin = +t.value); on('ke', t => knobs.elMax = +t.value); on('kc', t => knobs.colour = t.value);
-  on('ks', t => knobs.sbas = t.checked); on('kg', t => knobs.grad = t.value); on('kr', t => R0 = +t.value); on('ko', t => knobs.outline = t.checked); on('kf', t => knobs.confirm = t.checked);
+  on('ks', t => knobs.sbas = t.checked); on('kg', t => knobs.grad = t.value); on('ko', t => knobs.outline = t.checked); on('kf', t => knobs.confirm = t.checked);
   on('sc', t => scenario = t.value); on('sp', t => speed = +t.value);
 }
 function build() {
