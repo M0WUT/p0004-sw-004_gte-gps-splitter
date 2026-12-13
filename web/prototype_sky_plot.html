@@ -69,8 +69,8 @@ let scenario = 'normal';
 function tick() {
   for (const s of sats) {
     if (s.el !== null) s.az = (s.az + 0.02 + 360) % 360;
-    s.cno = Math.max(0, Math.round(s.base + (rnd() - .5) * 3));
-    s.used = scenario === 'normal' && s.el !== null && s.el > 8 && s.cno > 27 && s.c !== 'S';
+    s.cno = Math.max(0, Math.round(s.base + (rnd() - .5) * 3 - (scenario === 'weak' ? 16 : 0)));
+    s.used = (scenario === 'normal' || scenario === 'weak') && s.el !== null && s.el > 8 && s.cno > (scenario === 'weak' ? 15 : 27) && s.c !== 'S';
   }
 }
 tick();
@@ -272,7 +272,7 @@ addEventListener('keydown', e => {
   if (e.key === 'ArrowLeft') cycle(-1); else if (e.key === 'ArrowRight') cycle(1);
   else if (variant.startsWith('lcd') && '1234'.includes(e.key)) press(variant.slice(4), +e.key);
 });
-const scenarioSel = () => `<label>Scenario <select id="sc">${[['normal', 'Fix'], ['nofix', 'No fix'], ['norx', 'No GNSS Receiver']]
+const scenarioSel = () => `<label>Scenario <select id="sc">${[['normal', 'Fix'], ['weak', 'Fix, weak signals'], ['nofix', 'No fix'], ['norx', 'No GNSS Receiver']]
   .map(([k, n]) => `<option value="${k}" ${k === scenario ? 'selected' : ''}>${n}</option>`).join('')}</select></label>`;
 function build() {
   const root = document.getElementById('root'); const [kind, v] = variant.split('-');
