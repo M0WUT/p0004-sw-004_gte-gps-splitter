@@ -1,1 +1,7 @@
 build/
+.pio/
+**/.pio/
+__pycache__/
+.pytest_cache/
+bringup/logs/
+bringup/.venv/
