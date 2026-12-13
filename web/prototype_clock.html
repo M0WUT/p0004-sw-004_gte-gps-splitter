@@ -280,7 +280,10 @@ function drawClockPage(g) {
       // so the tubes keep their size in 12 h.
       const lines = c.label.length > 3 && c.label.startsWith('UTC') ? ['UTC', c.label.slice(3)] : [c.label];
       const nx12 = cfg.font === 'nixie' && c.ampm, n = lines.length + (nx12 ? 1 : 0), ly = y0 + rh / 2 - n * 16 / 2;
-      lines.forEach((l, j) => txt(g, l, 2, ly + j * 16, 13, '#fff', 'left', true));
+      const room = 318 - w - 2 - 8;   // keep at least 8 px clear of the first tube
+      lines.forEach((l, j) => { let px = 13; g.font = `bold ${px}px Montserrat, Arial, sans-serif`;
+        while (px > 9 && g.measureText(l).width > room) g.font = `bold ${--px}px Montserrat, Arial, sans-serif`;
+        txt(g, l, 2, ly + j * 16 + (13 - px) / 2, px, '#fff', 'left', true); });
       if (nx12) apGlow(g, c.ampm, 3, ly + lines.length * 16 + 7, 12, 'left');
       bigMinutes(g, c, 318 - w, y0 + (rh - h) / 2, h, 'none');
     });
