@@ -215,15 +215,13 @@ function polar(g, cx, cy, R, web) {
   // Ring labels: left of the N line, as on the sky plot, with the same dark halo as N/E/S/W.
   g.font = fs + 'px Montserrat, Arial, sans-serif'; g.textAlign = 'right'; g.textBaseline = 'top'; g.strokeStyle = web ? '#1e1e1e' : BG; g.lineWidth = 3; g.lineJoin = 'round'; g.fillStyle = col;
   for (const v of [20, 30, 40]) { const y = cy - R * lin(v) - fs - 1; g.strokeText(String(v), cx - 2, y); g.fillText(String(v), cx - 2, y); }
-  // N/E/S/W: each centred (both ways) at the same distance from the plot's centre.
-  // On the LCD they sit just inside the edge ring, over the data, with a dark halo so they stay legible.
-  const d = web ? R + 14 : R - 8, fpx = web ? 14 : 10;
-  g.font = fpx + 'px Montserrat, Arial, sans-serif'; g.fillStyle = web ? '#ccc' : '#ddd'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.strokeStyle = BG; g.lineWidth = 3; g.lineJoin = 'round';
-  // LCD: each label sits 8 degrees off its own divider (N and S to the right, E and W above), so none touches a line.
-  for (const [l, az, off] of [['N', 0, 8], ['E', 90, -8], ['S', 180, -8], ['W', 270, 8]]) {
-    const a = (az + (web ? 0 : off)) * D2R, x = cx + d * Math.sin(a), y = cy - d * Math.cos(a);
-    if (!web) g.strokeText(l, x, y); g.fillText(l, x, y);
+  // N/E/S/W: the ring labels' font, colour and halo, centred on their own divider at one distance from the centre.
+  // On the LCD that is just inside the edge ring, on top of the line; on the web, just outside the plot.
+  const d = web ? R + 14 : R - 6;
+  g.font = fs + 'px Montserrat, Arial, sans-serif'; g.fillStyle = col; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.strokeStyle = web ? '#1e1e1e' : BG; g.lineWidth = 3; g.lineJoin = 'round';
+  for (const [l, az] of [['N', 0], ['E', 90], ['S', 180], ['W', 270]]) {
+    const x = cx + d * Math.sin(az * D2R), y = cy - d * Math.cos(az * D2R); g.strokeText(l, x, y); g.fillText(l, x, y);
   }
   g.textBaseline = 'top';
 }
