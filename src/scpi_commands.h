@@ -17,9 +17,9 @@
 // Clock page's (Clock): showPrimaryClock, showSecondaryClock, secondaryUtcOffset,
 // secondaryAutoBst, secondaryClockSize, clockHours, clockFont, primaryClockColour,
 // secondaryClockColour, nixieGlowColour, nixieScrollEvery, sevenSegmentUnlit,
-// sevenSegmentSlanted and blinkSeparators. GTE Core's primaryUtcOffset and
-// primaryAutoBst are Linked into the Application, so they have aliases too;
-// every edit goes to CORE, with CORE's checks.
+// sevenSegmentSlanted and blinkSeparators. The Primary clock's offset and
+// Auto-BST are GTE Core's (primaryUtcOffset, primaryAutoBst) and are set
+// there only, under CORE's own commands; the Application has no alias for them.
 #pragma once
 
 // ---------------------------------------------------------------- Frequency Counter
@@ -245,48 +245,6 @@
  * response: 1 if shown, 0 if not
  * group: Clock
  * example: APPL:DISP:CLOC:SEC:STAT? | 1 | The Secondary clock is shown.
- */
-
-/** @scpi
- * command: APPLication:DISPlay:CLOCk:PRIMary:OFFSet
- * form: set
- * syntax: APPLication:DISPlay:CLOCk:PRIMary:OFFSet <hours>|MIN|MAX|DEF
- * brief: Set the Primary clock's offset from UTC.
- * details: A Linked alias of GTE Core's primaryUtcOffset Config Parameter: the Primary clock is GTE's local time, used for every timestamp GTE shows or records, so the value is stored once, in CORE. Refused with -221 while the Primary clock's Auto-BST is on. DEF is 0.
- * param: hours | number -12 to 14 in steps of 0.25, MIN, MAX or DEF | Offset from UTC in hours
- * errors: -221, -222, -224
- * group: Clock
- * example: APPL:DISP:CLOC:PRIM:OFFS 5.5 | The Primary clock shows UTC+5:30.
- */
-
-/** @scpi
- * command: APPLication:DISPlay:CLOCk:PRIMary:OFFSet
- * form: query
- * brief: Read the Primary clock's offset from UTC.
- * response: Hours, a multiple of 0.25 (the fixed offset, even while Auto-BST is on)
- * group: Clock
- * example: APPL:DISP:CLOC:PRIM:OFFS? | 0 | The Primary clock shows UTC.
- */
-
-/** @scpi
- * command: APPLication:DISPlay:CLOCk:PRIMary:BST
- * form: set
- * syntax: APPLication:DISPlay:CLOCk:PRIMary:BST <state>|ON|OFF|DEF
- * brief: Turn the Primary clock's Auto-BST on or off.
- * details: A Linked alias of GTE Core's primaryAutoBst Config Parameter. While it is on, the Primary clock follows UK rules, GMT in winter and BST in summer, and is labelled GMT or BST. DEF is OFF.
- * param: state | boolean 0, 1, ON, OFF or DEF | 1 or ON follows UK rules
- * errors: -224
- * group: Clock
- * example: APPL:DISP:CLOC:PRIM:BST ON | The Primary clock shows GMT or BST.
- */
-
-/** @scpi
- * command: APPLication:DISPlay:CLOCk:PRIMary:BST
- * form: query
- * brief: Read whether the Primary clock's Auto-BST is on.
- * response: 1 if on, 0 if off
- * group: Clock
- * example: APPL:DISP:CLOC:PRIM:BST? | 0 | Auto-BST is off.
  */
 
 /** @scpi
