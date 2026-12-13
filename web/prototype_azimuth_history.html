@@ -166,7 +166,7 @@ function smooth() {
 function polar(g, cx, cy, R, web) {
   const {r, bins: bs} = smooth(), lw = web ? 2 : 1;
   g.lineWidth = lw; g.strokeStyle = web ? '#555' : '#3a3a3a';
-  for (const v of [25, 35, 45, 50]) { g.beginPath(); g.arc(cx, cy, R * lin(v), 0, 7); g.stroke(); }   // 50 is the edge
+  for (const v of [20, 30, 40, 50]) { g.beginPath(); g.arc(cx, cy, R * lin(v), 0, 7); g.stroke(); }   // 50 is the edge
   g.beginPath();
   for (let az = 0; az < 180; az += 45) {   // dividers every 45 degrees
     const L = R;   // dividers run all the way to the edge ring
@@ -214,7 +214,7 @@ function polar(g, cx, cy, R, web) {
   const fs = web ? 12 : 8, col = web ? '#bbb' : '#777';
   // Ring labels: left of the N line, as on the sky plot, with the same dark halo as N/E/S/W.
   g.font = fs + 'px Montserrat, Arial, sans-serif'; g.textAlign = 'right'; g.textBaseline = 'top'; g.strokeStyle = web ? '#1e1e1e' : BG; g.lineWidth = 3; g.lineJoin = 'round'; g.fillStyle = col;
-  for (const v of [25, 35, 45]) { const y = cy - R * lin(v) - fs - 1; g.strokeText(String(v), cx - 2, y); g.fillText(String(v), cx - 2, y); }
+  for (const v of [20, 30, 40]) { const y = cy - R * lin(v) - fs - 1; g.strokeText(String(v), cx - 2, y); g.fillText(String(v), cx - 2, y); }
   // N/E/S/W: each centred (both ways) at the same distance from the plot's centre.
   // On the LCD they sit just inside the edge ring, over the data, with a dark halo so they stay legible.
   const d = web ? R + 14 : R - 8, fpx = web ? 14 : 10;
