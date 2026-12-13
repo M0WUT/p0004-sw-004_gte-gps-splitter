@@ -197,9 +197,8 @@ const LCD = {
         if (x.used) { g.fillStyle = col; g.fillRect(bx, base - h, bw, h); }
         else { g.strokeStyle = col; g.strokeRect(bx + .5, base - h + .5, bw - 1, h - 1); }
         g.fillStyle = CONST[x.c].c; g.fillRect(bx, base + 2, bw, 2);           // constellation stripe
-        g.save(); g.translate(bx + bw / 2 + 3, base + 6); g.rotate(Math.PI / 2);   // vertical ID
-        txt(g, String(x.id === 255 ? '?' : x.id), 0, 0, 8, '#ccc'); g.restore();
-        if (lcd.sort !== 'cno' && x.c !== prev) txt(g, CONST[x.c].s, bx, 125, 8, CONST[x.c].c);
+        g.save(); g.translate(bx + bw / 2, base + 6); g.rotate(-Math.PI / 2);   // ID reads bottom to top, ends under the bar
+        g.font = font(8); g.fillStyle = '#ccc'; g.textAlign = 'right'; g.textBaseline = 'middle'; g.fillText(shortId(x), 0, 0); g.restore();
         prev = x.c;
       });
     }},
@@ -310,12 +309,13 @@ const WEB = {
       const cols = ['id', 'el', 'az', 'cno', 'q', 'orbit', 'prRes'];
       const C = COLS.filter(c => cols.includes(c[0]));
       return `<div class="big">${s.used} <span class="muted">used of</span> ${s.tracked.length} <span class="muted">tracked</span></div>
+        <label class="muted"><input type="checkbox" id="pred" ${web.predicted ? 'checked' : ''}> Include predicted (listed, not tracked)</label>
         <div class="cards" style="margin-top:10px">${ORDER.split('').map(k => {
-          const t = s.tracked.filter(x => x.c === k).sort(byCno), u = t.filter(x => x.used).length;
+          const t = (web.predicted ? s.list : s.tracked).filter(x => x.c === k).sort(byCno), u = t.filter(x => x.used).length;
           return `<div class="card" style="border-top-color:${CONST[k].c}"><h3 style="color:${CONST[k].c}">${CONST[k].n}
-            <span class="muted">${u} used / ${t.length} tracked · ${CONST[k].sig}</span></h3>
+            <span class="muted">${u} used / ${t.filter(x => x.tracked).length} tracked · ${CONST[k].sig}</span></h3>
             ${t.length ? `<div class="scroll"><table><tr>${C.map(([, hd, , num]) => `<th class="${num ? 'num' : ''}">${hd}</th>`).join('')}</tr>
-            ${t.map(x => `<tr title="Health ${HEALTH[x.health]}, corrections ${CORR[x.corr]}, iono ${x.iono}${x.auth ? ', OSNMA ' + x.auth : ''}">${C.map(([, , f, num]) => `<td class="${num ? 'num' : ''}">${f(x)}</td>`).join('')}</tr>`).join('')}</table></div>`
+            ${t.map(x => `<tr class="${x.tracked ? '' : 'dim'}" title="Health ${HEALTH[x.health]}, corrections ${CORR[x.corr]}, iono ${x.iono}${x.auth ? ', OSNMA ' + x.auth : ''}">${C.map(([, , f, num]) => `<td class="${num ? 'num' : ''}">${f(x)}</td>`).join('')}</tr>`).join('')}</table></div>`
             : '<p class="muted">None tracked</p>'}</div>`; }).join('')}</div>${keyNote}`; } },
 };
 
