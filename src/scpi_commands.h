@@ -134,17 +134,18 @@
 /** @scpi
  * command: APPLication:GNSS:SATellite:COUNt
  * form: query
- * brief: Count the satellites used in the fix and the satellites visible.
- * response: Two integers: used,visible
+ * brief: Count the satellites used in the fix and the satellites tracked.
+ * details: Tracked satellites are those whose signal the GNSS Receiver is receiving. Satellites it only predicts to be in the sky are not counted.
+ * response: Two integers: used,tracked
  * group: GNSS
- * example: APPL:GNSS:SAT:COUN? | 14,27 | 14 of the 27 visible satellites are in the fix.
+ * example: APPL:GNSS:SAT:COUN? | 14,27 | 14 of the 27 tracked satellites are in the fix.
  */
 
 /** @scpi
  * command: APPLication:GNSS:SATellite:LIST
  * form: query
- * brief: List every visible satellite.
- * details: Six fields per satellite, all satellites in one comma-separated line: constellation (GPS, GAL, GLO, BDS, QZSS or SBAS), satellite number, elevation in degrees, azimuth in degrees, C/N0 in dB-Hz, and 1 if used in the fix, else 0.
+ * brief: List every tracked satellite.
+ * details: Six fields per satellite, all satellites in one comma-separated line: constellation (GPS, GAL, GLO, BDS, QZSS or SBAS), satellite number, elevation in degrees, azimuth in degrees, C/N0 in dB-Hz, and 1 if used in the fix, else 0. Only satellites whose signal the GNSS Receiver is receiving are listed, not those it only predicts to be in the sky. Elevation and azimuth are 9.91E37 for a satellite with no orbit data.
  * response: constellation,number,elevation,azimuth,cn0,used for each satellite
  * group: GNSS
  * example: APPL:GNSS:SAT:LIST? | GPS,5,62,301,44,1,GAL,11,18,95,31,0 | GPS 5 high in the north-west, used; Galileo 11 low in the east, not used.
