@@ -132,7 +132,7 @@ function bars(g, x, y, w, rowH, list) {   // horizontal C/N0 bars
   });
 }
 function lcdKey(g) {   // constellation key, in the plot's free corners
-  const k = [['G', 'GPS', 2, 1], ['E', 'GAL', 2, 12], ['R', 'GLO', 2, 147], ['C', 'BDS', 2, 158], ['J', 'QZS', 140, 147], ['S', 'SBS', 140, 158]];
+  const k = [['G', 'GPS', 2, 1], ['E', 'GAL', 2, 12], ['R', 'GLO', 2, 147], ['C', 'BDS', 2, 158], ['J', 'QZSS', 140, 147], ['S', 'SBAS', 140, 158]];
   for (const [c, l, x, y] of k) txt(g, l, x, y, 10, CONST[c].c);
 }
 function iconWindow(g) {
