@@ -44,6 +44,8 @@ details pre{background:#333;padding:8px;font-size:12px;overflow:auto}
 .card h3{margin:0 0 6px;font-size:1rem;display:flex;justify-content:space-between;align-items:center}
 .reading{font:bold 2.6rem/1.15 Arial,sans-serif;white-space:nowrap;font-variant-numeric:tabular-nums}
 .reading small{font-size:.55em;margin-left:.3em}
+.blink{animation:blink 1s steps(1) infinite}
+@keyframes blink{50%{visibility:hidden}}
 .badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:bold;color:#000}
 .bar{height:8px;background:#333;border-radius:4px;overflow:hidden;margin-top:4px}
 .bar i{display:block;height:100%;background:var(--accent)}
@@ -159,7 +161,8 @@ function bigReading(g, s, x, yTop, maxW, hMax, col) {
   // No PPS / No GNSS time take the reading's place, in red; filling shows dashes.
   const lost = s.state === 'NOPPS' || s.state === 'NOTIME';
   const [num, u] = lost ? [s.text, ''] : s.r === null ? ['- - -', ''] : fmt(s.r, s.gate);
-  if (lost) col = BAD;
+  // Over range: the digits flash, 0.5 s on and 0.5 s off, in the channel's colour.
+  if (s.state === 'OVER' && Date.now() % 1000 >= 500) return;
   let px = Math.floor(hMax * (lost ? .45 : 1) / .72);
   for (; px > 8; px--) { g.font = font(px, true); const a = g.measureText(num).width; g.font = font(Math.round(px * .4), true);
     if (a + 3 + g.measureText(u).width <= maxW) break; }
@@ -220,7 +223,7 @@ const LCD = {
         else if (s.state === 'VALID') txt(g, s.gateLabel, 22, y + 4, 11, '#ccc');
         else if (s.state === 'OVER') txt(g, 'Over range', 22, y + 4, 11, BAD, 'left', true);
         else txt(g, s.gateLabel, 22, y + 4, 11, '#ccc');
-        bigReading(g, s, 4, y + 19, 312, rh - 22, s.state === 'OVER' ? BAD : c.col);
+        bigReading(g, s, 4, y + 19, 312, rh - 22, c.col);
       });
     }},
   B: { name: 'Reading left, Gate box right; Soft Key 2 picks A or B, 3 / 4 are Gate − / +',
@@ -273,8 +276,16 @@ function press(v, k) {
 
 // ---------- web drawing ----------
 const badge = s => `<span class="badge" style="background:${s.col}">${s.state === 'VALID' ? 'Valid' : s.text}</span>`;
-const readingHtml = (s, c) => { const [n, u] = s.r === null ? ['- - -', ''] : fmt(s.r, s.gate);
+// Matches LCD A: No PPS / No GNSS time in the reading's place, over-range digits flash.
+const readingHtml = (s, c) => { const lost = s.state === 'NOPPS' || s.state === 'NOTIME';
+  if (lost) return `<div class="reading" style="color:${c.col};font-size:1.6rem;line-height:2.99rem">${s.text}</div>`;
+  const [n, u] = s.r === null ? ['- - -', ''] : fmt(s.r, s.gate);
+  if (s.state === 'OVER') return `<div class="reading blink" style="color:${c.col};animation-delay:-${Date.now() % 1000}ms">${n}<small>${u}</small></div>`;
   return `<div class="reading" style="color:${s.r === null ? '#555' : c.col}">${n}<small>${u}</small></div>`; };
+// LCD A's status line, beside the Gate dropdown: one item, no resolution.
+const webStatus = s => s.state === 'FILL' ? `<span class="muted">${s.have} / ${s.gate} s</span>`
+  : s.state === 'OVER' ? `<b style="color:${BAD}">Over range</b>`
+  : s.gateSet === 'AUTO' && s.state === 'VALID' ? `<span class="muted">(${s.gate} s)</span>` : '';
 const gateSelect = c => `<select data-gate="${c.id}">${gateList.map(v => `<option value="${v}" ${v === c.gateSet ? 'selected' : ''}>${gName(v)}</option>`).join('')}</select>`;
 const gateSeg = c => `<span class="seg">${gateList.map(v => `<button data-seg="${c.id}" data-v="${v}" class="${v === c.gateSet ? 'on' : ''}">${v === 'AUTO' ? 'Auto' : v}</button>`).join('')}</span>`;
 const limitSelect = () => `<label>Auto Gate limit <select id="lim">${GATES.map(v => `<option ${v === sim.limit ? 'selected' : ''}>${v}</option>`).join('')}</select> s</label>`;
@@ -291,11 +302,9 @@ function trend(c) {   // last 10 min of the displayed reading, relative to the n
 }
 const WEB = {
   A: { name: 'A card per channel, Gate dropdown', html: () => `<div class="cards">${CH.map(c => { const s = st(c); return `
-      <div class="card" style="border-top-color:${c.col}"><h3><span style="color:${c.col}">Input ${c.id}</span>${badge(s)}</h3>
+      <div class="card" style="border-top-color:${c.col}"><h3><span style="color:${c.col}">Input ${c.id}</span></h3>
       ${readingHtml(s, c)}
-      <div class="row"><label>Gate ${gateSelect(c)}</label>
-        <span class="muted">${s.state === 'FILL' ? `filling ${s.have} / ${s.gate} s` : c.gateSet === 'AUTO' ? `Auto has reached ${s.gate} s` : ''}
-        ${s.r !== null ? ' &middot; resolves ' + res(s.gate) : ''}</span></div>${fillHtml(s, c)}</div>`; }).join('')}</div>
+      <div class="row"><label>Gate ${gateSelect(c)}</label>${webStatus(s)}</div>${fillHtml(s, c)}</div>`; }).join('')}</div>
       <div class="row">${limitSelect()}</div>` },
   B: { name: 'Readings over 10-minute trends, Gate as a button row', html: () => `<div class="sec">${CH.map(c => { const s = st(c); return `
       <div><div class="row" style="margin:0"><b style="color:${c.col}">Input ${c.id}</b>${badge(s)}
