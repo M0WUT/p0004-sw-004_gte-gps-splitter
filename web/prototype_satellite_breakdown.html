@@ -186,11 +186,13 @@ const LCD = {
     key(k) { if (k === 2) lcd.sort = lcd.sort === 'cno' ? 'id' : 'cno'; },
     draw(g, s) {
       header(g, s);
-      const list = [...s.tracked].sort(lcd.sort === 'cno' ? byCno : byConst), n = list.length;
+      // At most 42 bars (7 px each): the strongest 42 are kept, the rest dropped, then sorted for display
+      const list = [...s.tracked].sort(byCno).slice(0, 42).sort(lcd.sort === 'cno' ? byCno : byConst), n = list.length;
       const x0 = 18, x1 = 316, top = 24, base = 112, pitch = Math.min(14, (x1 - x0) / n), bw = Math.max(3, pitch - 2);
       // dB-Hz scale
       [20, 30, 40, 50].forEach(v => { const y = base - v / 50 * (base - top);
         g.fillStyle = '#222'; g.fillRect(x0, y, x1 - x0, 1); txt(g, String(v), x0 - 2, y - 4, 8, '#666', 'right'); });
+      if (!n) txt(g, 'No satellites tracked', 167, 60, 14, ORANGE, 'center', true);
       let prev = null;
       list.forEach((x, i) => {
         const bx = x0 + i * pitch, h = x.cno / 50 * (base - top), col = band(x.cno);
@@ -198,7 +200,7 @@ const LCD = {
         else { g.strokeStyle = col; g.strokeRect(bx + .5, base - h + .5, bw - 1, h - 1); }
         g.fillStyle = CONST[x.c].c; g.fillRect(bx, base + 2, bw, 2);           // constellation stripe
         g.save(); g.translate(bx + bw / 2, base + 6); g.rotate(-Math.PI / 2);   // ID reads bottom to top, ends under the bar
-        g.font = font(8); g.fillStyle = '#ccc'; g.textAlign = 'right'; g.textBaseline = 'middle'; g.fillText(shortId(x), 0, 0); g.restore();
+        g.font = font(8); g.fillStyle = x.health === 2 ? BAD : '#ccc'; g.textAlign = 'right'; g.textBaseline = 'middle'; g.fillText(shortId(x), 0, 0); g.restore();
         prev = x.c;
       });
     }},
