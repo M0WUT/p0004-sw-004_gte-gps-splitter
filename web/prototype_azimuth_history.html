@@ -169,7 +169,7 @@ function polar(g, cx, cy, R, web) {
   for (const v of [25, 35, 45]) { g.beginPath(); g.arc(cx, cy, R * lin(v), 0, 7); g.stroke(); }
   g.beginPath();
   for (let az = 0; az < 180; az += 45) {   // dividers every 45 degrees
-    const L = web ? R : R - 15;   // on the LCD the N/E/S/W labels sit inside the edge ring: stop short of them
+    const L = R;   // dividers run all the way to the edge ring
     const dx = L * Math.sin(az * D2R), dy = L * Math.cos(az * D2R); g.moveTo(cx - dx, cy + dy); g.lineTo(cx + dx, cy - dy);
   }
   g.stroke();
@@ -212,13 +212,17 @@ function polar(g, cx, cy, R, web) {
   for (const b of bs) if (b.avg === null) { g.beginPath(); g.arc(cx, cy, R + (web ? 4 : 1), (b.from - 90) * D2R, (b.to - 90) * D2R); g.stroke(); }
   g.setLineDash([]);
   const fs = web ? 12 : 8, col = web ? '#bbb' : '#777';
-  for (const v of [25, 35]) txt(g, String(v), cx + 2, cy - R * lin(v) - fs - 1, fs, col);
+  for (const v of [25, 35]) txt(g, String(v), cx - 2, cy - R * lin(v) - fs - 1, fs, col, 'right');   // left of the N line, as on the sky plot
   // N/E/S/W: each centred (both ways) at the same distance from the plot's centre.
   // On the LCD they sit just inside the edge ring, over the data, with a dark halo so they stay legible.
   const d = web ? R + 14 : R - 8, fpx = web ? 14 : 10;
   g.font = fpx + 'px Montserrat, Arial, sans-serif'; g.fillStyle = web ? '#ccc' : '#ddd'; g.textAlign = 'center'; g.textBaseline = 'middle';
   g.strokeStyle = BG; g.lineWidth = 3; g.lineJoin = 'round';
-  for (const [l, ux, uy] of [['N', 0, -1], ['E', 1, 0], ['S', 0, 1], ['W', -1, 0]]) { if (!web) g.strokeText(l, cx + ux * d, cy + uy * d); g.fillText(l, cx + ux * d, cy + uy * d); }
+  // LCD: each label sits 8 degrees off its own divider (N and S to the right, E and W above), so none touches a line.
+  for (const [l, az, off] of [['N', 0, 8], ['E', 90, -8], ['S', 180, -8], ['W', 270, 8]]) {
+    const a = (az + (web ? 0 : off)) * D2R, x = cx + d * Math.sin(a), y = cy - d * Math.cos(a);
+    if (!web) g.strokeText(l, x, y); g.fillText(l, x, y);
+  }
   g.textBaseline = 'top';
 }
 
