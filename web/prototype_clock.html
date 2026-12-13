@@ -226,7 +226,9 @@ function drawNix(g, s, x, y, h, col) {
           rg.addColorStop(0, mix(col, .55)); rg.addColorStop(.45, mix(col, .15)); rg.addColorStop(.8, col); rg.addColorStop(1, 'rgba(0,0,0,0)');
           g.fillStyle = rg; g.beginPath(); g.arc(bx, by2, r * .9, 0, 7); g.fill();
         } else {   // the bare electrode end
-          g.fillStyle = 'rgba(160,140,120,0.3)'; g.beginPath(); g.arc(bx, by2, r * .3, 0, 7); g.fill();
+          const dg = g.createRadialGradient(bx, by2, 0, bx, by2, r * .9);   // same size as the glow
+          dg.addColorStop(0, 'rgba(160,140,120,0.32)'); dg.addColorStop(.8, 'rgba(160,140,120,0.22)'); dg.addColorStop(1, 'rgba(160,140,120,0)');
+          g.fillStyle = dg; g.beginPath(); g.arc(bx, by2, r * .9, 0, 7); g.fill();
         }
         g.shadowBlur = 0;   // glint on the glass
         g.strokeStyle = 'rgba(255,255,255,0.12)'; g.lineWidth = Math.max(0.4, h * .008);
