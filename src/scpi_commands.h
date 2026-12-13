@@ -375,10 +375,10 @@
 /** @scpi
  * command: APPLication:DISPlay:CLOCk:FONT
  * form: set
- * syntax: APPLication:DISPlay:CLOCk:FONT STANdard|SSEGment|NIXie|DEF
+ * syntax: APPLication:DISPlay:CLOCk:FONT DEFault|SSEGment|NIXie
  * brief: Set the font both clocks are drawn in.
- * details: An alias of the clockFont Config Parameter. STANdard is the font shown as Default (Montserrat; DEF already means the default value in SCPI), SSEGment is Seven Segment and NIXie draws Nixie tubes. DEF is SSEGment.
- * param: font | STANdard, SSEGment, NIXie or DEF | Clock font
+ * details: An alias of the clockFont Config Parameter. DEFault is the Default font (Montserrat), which is also the Config Parameter's default value, so DEF selects it either way. SSEGment is Seven Segment and NIXie draws Nixie tubes.
+ * param: font | DEFault, SSEGment or NIXie | Clock font
  * errors: -224
  * group: Clock
  * example: APPL:DISP:CLOC:FONT NIX | Nixie tubes.
@@ -388,21 +388,21 @@
  * command: APPLication:DISPlay:CLOCk:FONT
  * form: query
  * brief: Read the clock font.
- * response: STAN, SSEG or NIX
+ * response: DEF, SSEG or NIX
  * group: Clock
- * example: APPL:DISP:CLOC:FONT? | SSEG | Seven Segment.
+ * example: APPL:DISP:CLOC:FONT? | DEF | The Default font.
  */
 
 /** @scpi
  * command: APPLication:DISPlay:CLOCk:PRIMary:COLour
  * form: set
  * syntax: APPLication:DISPlay:CLOCk:PRIMary:COLour <colour>|DEF
- * brief: Set the colour of the Primary clock in the Standard and Seven Segment fonts.
- * details: An alias of the primaryClockColour Config Parameter. Nixie uses the Glow colour instead. When only one clock is shown because both give the same time, it takes the Primary colour. DEF is "#FF3B1F".
+ * brief: Set the colour of the Primary clock in the Default and Seven Segment fonts.
+ * details: An alias of the primaryClockColour Config Parameter. Nixie uses the Glow colour instead. When only one clock is shown because both give the same time, it takes the Primary colour. DEF is "#FFFFFF".
  * param: colour | string "#RRGGBB" or DEF | Colour as hex RGB
  * errors: -224
  * group: Clock
- * example: APPL:DISP:CLOC:PRIM:COL "#FFFFFF" | The Primary clock is white.
+ * example: APPL:DISP:CLOC:PRIM:COL "#FF3B1F" | The Primary clock is red.
  */
 
 /** @scpi
@@ -411,19 +411,19 @@
  * brief: Read the colour of the Primary clock.
  * response: String "#RRGGBB"
  * group: Clock
- * example: APPL:DISP:CLOC:PRIM:COL? | "#FF3B1F" | The default colour.
+ * example: APPL:DISP:CLOC:PRIM:COL? | "#FFFFFF" | The default colour.
  */
 
 /** @scpi
  * command: APPLication:DISPlay:CLOCk:SECondary:COLour
  * form: set
  * syntax: APPLication:DISPlay:CLOCk:SECondary:COLour <colour>|DEF
- * brief: Set the colour of the Secondary clock in the Standard and Seven Segment fonts.
- * details: An alias of the secondaryClockColour Config Parameter. Nixie uses the Glow colour instead. When only one clock is shown because both give the same time, it takes the Primary colour. DEF is "#39FF6A".
+ * brief: Set the colour of the Secondary clock in the Default and Seven Segment fonts.
+ * details: An alias of the secondaryClockColour Config Parameter. Nixie uses the Glow colour instead. When only one clock is shown because both give the same time, it takes the Primary colour. DEF is "#6FE3FF".
  * param: colour | string "#RRGGBB" or DEF | Colour as hex RGB
  * errors: -224
  * group: Clock
- * example: APPL:DISP:CLOC:SEC:COL "#FFFFFF" | The Secondary clock is white.
+ * example: APPL:DISP:CLOC:SEC:COL "#39FF6A" | The Secondary clock is green.
  */
 
 /** @scpi
@@ -432,7 +432,7 @@
  * brief: Read the colour of the Secondary clock.
  * response: String "#RRGGBB"
  * group: Clock
- * example: APPL:DISP:CLOC:SEC:COL? | "#39FF6A" | The default colour.
+ * example: APPL:DISP:CLOC:SEC:COL? | "#6FE3FF" | The default colour.
  */
 
 /** @scpi
