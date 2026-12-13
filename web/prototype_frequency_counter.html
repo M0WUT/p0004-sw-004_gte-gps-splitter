@@ -1,0 +1,359 @@
+<!doctype html>
+<!--
+  PROTOTYPE: throwaway. Lives on branch prototype/frequency-counter, never on main.
+  Map ticket "Prototype: Frequency Counter page" (#11).
+  Three LCD variants (320 x 170, drawn to scale x3) and three web variants of the
+  Frequency Counter page, switchable with ?variant= and the floating bar (or the arrow keys).
+  The counter is simulated with the decided measurement model (#5): integer captures on
+  every PPS, rolling readings over each channel's Gate, manual Gates that fill, Auto that
+  climbs while 3 non-overlapping Gates agree within 2 counts and drops to 1 s on a change.
+  Speed it up to watch long Gates fill. Open it by double-clicking; no server.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PROTOTYPE Frequency Counter</title>
+<style>
+:root{--bg:#666;--accent:#e1970c;--fg:#fff}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:Arial,sans-serif;margin:0;padding-bottom:80px}
+main{margin:16px}
+.tabs{display:flex;flex-wrap:wrap;gap:5px;border-bottom:2px solid var(--accent)}
+.tab{padding:12px 20px;background:#555;color:#fff;border:1px solid #888;font-size:1rem}
+.tab.active{background:var(--accent);border-color:var(--accent);font-weight:bold}
+.panel{border:1px solid #888;padding:15px}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid #888;vertical-align:middle}
+th{background:#555;font-size:13px;font-weight:normal;color:#ddd}
+.muted{color:#ddd;font-size:13px}
+.lcdwrap{display:flex;flex-direction:column;align-items:center;gap:10px}
+canvas.lcd{image-rendering:pixelated;border:6px solid #222;border-radius:6px;background:#080808;max-width:100%}
+.keys{display:flex;gap:6px}
+.keys button{width:234px;max-width:23vw;padding:10px;background:#333;color:#eee;border:1px solid #999;border-radius:4px;cursor:pointer}
+.opts{display:flex;flex-wrap:wrap;gap:16px;align-items:center;font-size:14px}
+.opts button{padding:4px 10px}
+details{margin-top:14px;max-width:960px;width:100%}
+details pre{background:#333;padding:8px;font-size:12px;overflow:auto}
+.note{max-width:960px;font-size:14px;background:#555;padding:8px 12px;border-left:4px solid var(--accent)}
+.sim{max-width:960px;width:100%;background:#444;border:1px dashed #aaa;padding:8px 12px;margin:0 auto 12px}
+.sim b{color:#ffd54f}
+/* web variants */
+.cards{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(380px,1fr))}
+.card{background:#1e1e1e;border:1px solid #888;border-top:6px solid;border-radius:6px;padding:14px 18px;min-width:0}
+.card h3{margin:0 0 6px;font-size:1rem;display:flex;justify-content:space-between;align-items:center}
+.reading{font:bold 2.6rem/1.15 Arial,sans-serif;white-space:nowrap;font-variant-numeric:tabular-nums}
+.reading small{font-size:.55em;margin-left:.3em}
+.badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:bold;color:#000}
+.bar{height:8px;background:#333;border-radius:4px;overflow:hidden;margin-top:4px}
+.bar i{display:block;height:100%;background:var(--accent)}
+.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:10px;font-size:14px}
+.seg{display:inline-flex;flex-wrap:wrap;border:1px solid #999;border-radius:4px;overflow:hidden}
+.seg button{background:#333;color:#eee;border:0;border-right:1px solid #666;padding:5px 8px;cursor:pointer;font-size:13px}
+.seg button.on{background:var(--accent);color:#000;font-weight:bold}
+.trend{background:#1e1e1e;width:100%;height:120px;display:block;border:1px solid #888}
+.sec{display:grid;gap:16px;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+@media(max-width:900px){.sec{grid-template-columns:1fr}}
+#switcher{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:10px;
+ background:#fff;color:#000;border-radius:999px;padding:6px 10px;box-shadow:0 4px 16px rgba(0,0,0,.5);font:bold 14px system-ui;z-index:9}
+#switcher button{border:0;background:#000;color:#fff;border-radius:999px;width:32px;height:32px;cursor:pointer;font-size:16px}
+#switcher span{min-width:360px;text-align:center}
+</style>
+</head>
+<body>
+<main id="root"></main>
+<div id="switcher"><button id="prev">&larr;</button><span id="vlabel"></span><button id="next">&rarr;</button></div>
+<script>
+"use strict";
+// ---------- simulated Frequency Counter (the measurement model from #5) ----------
+const GATES = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000];
+const OK = '#4caf50', WARN = '#ffb300', BAD = '#e53935';
+// Channel Colours, skipping the orange as the rest of this Instrument does: light green, light blue.
+const CH = [{id: 'A', col: '#8bc34a'}, {id: 'B', col: '#03a9f4'}];
+let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const SRC = {   // [name, nominal Hz, random walk Hz per s]
+  ref10: ['10 MHz reference (GPSDO)', 10e6 + 0.0031, 0],
+  xo25: ['25 MHz crystal oscillator, wandering', 25e6 + 31.7, 0.004],
+  k32: ['32.768 kHz watch crystal', 32768.41, 0.0005],
+  none: ['Nothing connected (0 Hz)', 0, 0],
+  over: ['45 MHz (over range)', 45e6 + 12.3, 0.001],
+};
+const sim = {pps: 'ok', speed: 1, t: 0, limit: 100};
+for (const c of CH) Object.assign(c, {src: c.id === 'A' ? 'ref10' : 'xo25', cum: 0, caps: [], walk: 0, step: 0,
+  gateSet: c.id === 'A' ? 'AUTO' : 10, auto: 1, hist: []});
+function powerCycle() { for (const c of CH) { c.caps = []; c.auto = 1; c.hist = []; } }
+const avail = c => Math.max(0, c.caps.length - 1);
+function reading(c, N) { const L = c.caps.length; return L < N + 1 ? null : (c.caps[L - 1] - c.caps[L - 1 - N]) / N; }
+const gateNow = c => c.gateSet === 'AUTO' ? c.auto : c.gateSet;
+function autoStep(c) {
+  if (c.gateSet !== 'AUTO') return;
+  const g = c.auto, r1 = reading(c, 1), rg = reading(c, g);
+  if (g > 1 && r1 !== null && rg !== null && Math.abs(r1 - rg) > 2) { c.auto = 1; return; }   // input changed: drop to 1 s
+  const L = c.caps.length, nx = GATES[GATES.indexOf(g) + 1];
+  if (!nx || nx > sim.limit || L < 3 * g + 1) return;
+  const n = [0, 1, 2].map(i => c.caps[L - 1 - i * g] - c.caps[L - 1 - (i + 1) * g]);
+  if (Math.max(...n) - Math.min(...n) <= 2) c.auto = nx;
+}
+function tick() {   // one PPS
+  sim.t++;
+  if (sim.pps !== 'ok') { for (const c of CH) { c.caps = []; c.auto = 1; } return; }   // history cleared, Auto restarts
+  for (const c of CH) {
+    const [, f0, w] = SRC[c.src]; c.walk += (rnd() - .5) * 2 * w;
+    const f = f0 ? f0 + c.walk + c.step : 0;
+    c.cum += f * (1 + (rnd() - .5) * 4e-9);          // a few ns of PPS jitter left after qErr
+    c.caps.push(Math.floor(c.cum)); if (c.caps.length > 1001) c.caps.shift();
+    autoStep(c);
+    const s = st(c); c.hist.push(s.r); if (c.hist.length > 600) c.hist.shift();
+  }
+}
+// Everything a page shows about one channel.
+function st(c) {
+  const g = gateNow(c), base = {ch: c.id, gateSet: c.gateSet, gate: g,
+    gateLabel: c.gateSet === 'AUTO' ? `Auto (${g} s)` : `${g} s`, have: Math.min(avail(c), g), r: null};
+  if (sim.pps === 'nopps') return {...base, state: 'NOPPS', text: 'No PPS', col: BAD};
+  if (sim.pps === 'notime') return {...base, state: 'NOTIME', text: 'No GNSS time', col: BAD};
+  const r = reading(c, g);
+  if (r === null) return {...base, state: 'FILL', text: `Gate ${base.have} / ${g} s`, col: WARN};
+  if (r > 40e6) return {...base, r, state: 'OVER', text: 'Over range', col: BAD};
+  return {...base, r, state: 'VALID', text: 'Valid', col: OK};
+}
+// SI prefix and exactly the digits the Gate resolves (±1/N Hz), grouped in threes.
+function fmt(hz, N) {
+  const dec = Math.max(0, Math.ceil(Math.log10(N) - 1e-9));
+  const [u, p] = hz >= 1e6 ? ['MHz', 6] : hz >= 1e3 ? ['kHz', 3] : ['Hz', 0];
+  const [i, f = ''] = (hz / 10 ** p).toFixed(dec + p).split('.');
+  return [i.replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + (f ? '.' + f.replace(/(\d{3})(?=\d)/g, '$1 ') : ''), u];
+}
+const res = N => { const r = 1 / N; return '±' + (r >= 1 ? r : r.toPrecision(1)) + ' Hz'; };
+const gateList = ['AUTO', ...GATES];
+const gName = v => v === 'AUTO' ? 'Auto' : v + ' s';
+function setGate(c, v) { c.gateSet = v; c.auto = 1; }
+function stepGate(c, d, wrap) {   // d = ±1 along Auto, 1, 2, 5 … 1000
+  let i = gateList.indexOf(c.gateSet) + d;
+  if (wrap) i = (i + gateList.length) % gateList.length; else i = Math.max(0, Math.min(gateList.length - 1, i));
+  setGate(c, gateList[i]);
+}
+
+// ---------- LCD drawing (logical 320 x 170) ----------
+const W = 320, H = 170, SC = 3, ORANGE = '#E1970C', BG = '#080808';
+const lcd = {legend: true, lastKey: 0, autoHide: true, showIW: true, sel: 0, focus: 0, pop: '', popT: 0};
+const font = (px, bold) => (bold ? 'bold ' : '') + px + 'px Montserrat, Arial, sans-serif';
+function txt(g, s, x, y, px, col, align, bold) {
+  g.font = font(px, bold); g.fillStyle = col; g.textAlign = align || 'left'; g.textBaseline = 'top'; g.fillText(s, x, y);
+}
+// The reading, as large as fits in maxW (up to maxPx), with the unit smaller after it.
+function drawReading(g, s, x, y, maxW, maxPx, col) {
+  const [num, u] = s.r === null ? ['- - -', ''] : fmt(s.r, s.gate);
+  let px = maxPx;
+  for (; px > 8; px--) { g.font = font(px, true); const a = g.measureText(num).width; g.font = font(Math.round(px * .55), true);
+    if (a + 4 + g.measureText(u).width <= maxW) break; }
+  txt(g, num, x, y, px, s.r === null ? '#555' : col, 'left', true);
+  g.font = font(px, true); const a = g.measureText(num).width;
+  txt(g, u, x + a + 4, y + px * .4, Math.round(px * .55), col, 'left', true);
+  return px;
+}
+function tag(g, c, x, y, sz) {
+  g.fillStyle = c.col; g.beginPath(); g.roundRect(x, y, sz, sz, 3); g.fill();
+  txt(g, c.id, x + sz / 2, y + sz * .15, Math.round(sz * .8), '#000', 'center', true);
+}
+function bar(g, x, y, w, h, frac) {
+  g.fillStyle = '#2a2a2a'; g.fillRect(x, y, w, h); g.fillStyle = ORANGE; g.fillRect(x, y, w * frac, h);
+}
+// Gate text, fill progress or state, on one line.
+function statusLine(g, s, x, y, w, px) {
+  txt(g, 'Gate ' + s.gateLabel, x, y, px, '#ccc');
+  if (s.state === 'FILL') { bar(g, x + w * .42, y + px * .3, w * .3, px * .5, s.have / s.gate);
+    txt(g, s.have + ' / ' + s.gate + ' s', x + w, y, px, WARN, 'right'); }
+  else if (s.state === 'VALID') txt(g, res(s.gate), x + w, y, px, '#888', 'right');
+  else txt(g, s.text, x + w, y, px, s.col, 'right', true);
+}
+function iconWindow(g) {
+  g.fillStyle = BG; g.fillRect(150, 0, 170, 20);
+  ['#888', '#888', '#4caf50', '#888', ORANGE].forEach((c, i) => { g.fillStyle = c; g.fillRect(304 - i * 18, 4, 12, 12); });
+  if (lcd.showIW) { g.strokeStyle = '#f0f'; g.setLineDash([2, 2]); g.strokeRect(150.5, .5, 169, 19); g.setLineDash([]); }
+}
+function legend(g, labels) {
+  if (!lcd.legend) return;
+  g.fillStyle = '#161616'; g.fillRect(0, 140, 320, 30); g.fillStyle = ORANGE; g.fillRect(0, 140, 320, 1);
+  labels.forEach((l, i) => {
+    if (i) { g.fillStyle = '#2A2A2A'; g.fillRect(80 * i, 141, 1, 29); }
+    if (l) txt(g, l, 80 * i + 40, 148, 14, ORANGE, 'center');
+  });
+}
+function popup(g) {   // what a Gate key just did
+  if (!lcd.pop || Date.now() - lcd.popT > 1500) return;
+  g.font = font(16, true); const w = g.measureText(lcd.pop).width + 24;
+  g.fillStyle = '#222'; g.fillRect(160 - w / 2, 58, w, 30); g.strokeStyle = ORANGE; g.strokeRect(160 - w / 2 + .5, 58.5, w - 1, 29);
+  txt(g, lcd.pop, 160, 65, 16, '#fff', 'center', true);
+}
+const pop = s => { lcd.pop = s; lcd.popT = Date.now(); };
+const LCD = {
+  A: { name: 'Two equal rows; Soft Key 2 / 3 step Gate A / B round a loop', keys: () => ['Next', 'Gate A', 'Gate B', ''],
+    key(k) { if (k === 2 || k === 3) { const c = CH[k - 2]; stepGate(c, 1, true); pop('Gate ' + c.id + ': ' + gName(c.gateSet)); } },
+    draw(g) {
+      txt(g, 'Frequency Counter', 4, 4, 12, ORANGE, 'left', true);
+      CH.forEach((c, i) => {
+        const s = st(c), y = 22 + i * 60;
+        if (i) { g.fillStyle = '#2a2a2a'; g.fillRect(0, y - 2, 320, 1); }
+        tag(g, c, 4, y + 6, 16);
+        drawReading(g, s, 26, y + 2, 290, 30, c.col);
+        statusLine(g, s, 26, y + 38, 290, 12);
+      });
+    }},
+  B: { name: 'Reading left, Gate box right; Soft Key 2 picks A or B, 3 / 4 are Gate − / +',
+    keys: () => ['Next', 'Edit ' + CH[1 - lcd.sel].id, 'Gate −', 'Gate +'],
+    key(k) { if (k === 2) lcd.sel = 1 - lcd.sel;
+      if (k === 3 || k === 4) { const c = CH[lcd.sel]; stepGate(c, k === 3 ? -1 : 1, false); } },
+    draw(g) {
+      txt(g, 'Frequency Counter', 4, 4, 12, ORANGE, 'left', true);
+      CH.forEach((c, i) => {
+        const s = st(c), y = 22 + i * 59, editing = lcd.legend && lcd.sel === i;
+        tag(g, c, 4, y + 4, 16);
+        drawReading(g, s, 26, y + 2, 196, 24, c.col);
+        if (s.state === 'VALID') txt(g, res(s.gate), 26, y + 34, 12, '#888');
+        else txt(g, s.state === 'FILL' ? 'Filling…' : s.text, 26, y + 34, 12, s.col, 'left', true);
+        // Gate box
+        g.strokeStyle = editing ? ORANGE : '#444'; g.lineWidth = editing ? 2 : 1;
+        g.strokeRect(228.5, y + .5, 87, 53); g.lineWidth = 1;
+        txt(g, 'GATE', 272, y + 4, 10, editing ? ORANGE : '#888', 'center', true);
+        txt(g, c.gateSet === 'AUTO' ? 'Auto' : c.gateSet + ' s', 272, y + 16, 16, '#fff', 'center', true);
+        if (c.gateSet === 'AUTO') txt(g, 'now ' + s.gate + ' s', 272, y + 36, 11, '#ccc', 'center');
+        else if (s.state === 'FILL') bar(g, 236, y + 40, 72, 6, s.have / s.gate);
+      });
+    }},
+  C: { name: 'One channel big, the other on a line below; Soft Key 2 swaps',
+    keys: () => ['Next', 'Show ' + CH[1 - lcd.focus].id, 'Gate −', 'Gate +'],
+    key(k) { if (k === 2) lcd.focus = 1 - lcd.focus;
+      if (k === 3 || k === 4) { const c = CH[lcd.focus]; stepGate(c, k === 3 ? -1 : 1, false); pop('Gate ' + c.id + ': ' + gName(c.gateSet)); } },
+    draw(g) {
+      const c = CH[lcd.focus], o = CH[1 - lcd.focus], s = st(c), so = st(o);
+      tag(g, c, 4, 3, 15); txt(g, 'Input ' + c.id, 24, 4, 12, c.col, 'left', true);
+      drawReading(g, s, 4, 28, 312, 44, c.col);
+      statusLine(g, s, 4, 80, 312, 13);
+      g.fillStyle = '#2a2a2a'; g.fillRect(0, 103, 320, 1);
+      tag(g, o, 4, 112, 13);
+      const [num, u] = so.r === null ? ['- - -', ''] : fmt(so.r, so.gate);
+      txt(g, num + ' ' + u, 22, 112, 13, so.r === null ? '#555' : o.col, 'left', true);
+      txt(g, so.state === 'VALID' ? 'Gate ' + so.gateLabel : so.text, 316, 113, 11, so.state === 'VALID' ? '#ccc' : so.col, 'right', so.state !== 'VALID');
+    }},
+};
+function drawLcd(cv, v) {
+  const g = cv.getContext('2d'); g.setTransform(SC, 0, 0, SC, 0, 0);
+  g.fillStyle = BG; g.fillRect(0, 0, W, H);
+  LCD[v].draw(g); iconWindow(g); legend(g, LCD[v].keys()); popup(g);
+}
+function press(v, k) {
+  lcd.lastKey = Date.now();
+  if (!lcd.legend) { lcd.legend = true; return; }      // first press after hiding only shows the legend
+  if (k === 1) pop('Next → Clock page'); else LCD[v].key(k);
+}
+
+// ---------- web drawing ----------
+const badge = s => `<span class="badge" style="background:${s.col}">${s.state === 'VALID' ? 'Valid' : s.text}</span>`;
+const readingHtml = (s, c) => { const [n, u] = s.r === null ? ['- - -', ''] : fmt(s.r, s.gate);
+  return `<div class="reading" style="color:${s.r === null ? '#555' : c.col}">${n}<small>${u}</small></div>`; };
+const gateSelect = c => `<select data-gate="${c.id}">${gateList.map(v => `<option value="${v}" ${v === c.gateSet ? 'selected' : ''}>${gName(v)}</option>`).join('')}</select>`;
+const gateSeg = c => `<span class="seg">${gateList.map(v => `<button data-seg="${c.id}" data-v="${v}" class="${v === c.gateSet ? 'on' : ''}">${v === 'AUTO' ? 'Auto' : v}</button>`).join('')}</span>`;
+const limitSelect = () => `<label>Auto Gate limit <select id="lim">${GATES.map(v => `<option ${v === sim.limit ? 'selected' : ''}>${v}</option>`).join('')}</select> s</label>`;
+const fillHtml = s => s.state === 'FILL' ? `<div class="bar"><i style="width:${100 * s.have / s.gate}%"></i></div>` : '';
+function trend(c) {   // last 10 min of the displayed reading, relative to the newest
+  const v = c.hist.map((r, i) => [i, r]).filter(([, r]) => r !== null);
+  if (v.length < 2) return `<svg class="trend"></svg><div class="muted">Collecting…</div>`;
+  const ref = v[v.length - 1][1], d = v.map(([i, r]) => [i, r - ref]);
+  let lo = Math.min(...d.map(x => x[1])), hi = Math.max(...d.map(x => x[1])); if (hi - lo < 1e-3) { lo -= .5; hi += .5; }
+  const w = 600, h = 120, N = c.hist.length;
+  const p = d.map(([i, y], k) => (k ? 'L' : 'M') + (i / (N - 1) * w).toFixed(1) + ' ' + (h - 8 - (y - lo) / (hi - lo) * (h - 16)).toFixed(1)).join('');
+  return `<svg class="trend" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><path d="${p}" fill="none" stroke="${c.col}" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>
+    <div class="muted">Last ${Math.round(N / 6) / 10} min, offset from now: ${lo.toPrecision(3)} to ${hi.toPrecision(3)} Hz</div>`;
+}
+const WEB = {
+  A: { name: 'A card per channel, Gate dropdown', html: () => `<div class="cards">${CH.map(c => { const s = st(c); return `
+      <div class="card" style="border-top-color:${c.col}"><h3><span style="color:${c.col}">Input ${c.id}</span>${badge(s)}</h3>
+      ${readingHtml(s, c)}
+      <div class="row"><label>Gate ${gateSelect(c)}</label>
+        <span class="muted">${s.state === 'FILL' ? `filling ${s.have} / ${s.gate} s` : c.gateSet === 'AUTO' ? `Auto has reached ${s.gate} s` : ''}
+        ${s.r !== null ? ' &middot; resolves ' + res(s.gate) : ''}</span></div>${fillHtml(s)}</div>`; }).join('')}</div>
+      <div class="row">${limitSelect()}</div>` },
+  B: { name: 'Readings over 10-minute trends, Gate as a button row', html: () => `<div class="sec">${CH.map(c => { const s = st(c); return `
+      <div><div class="row" style="margin:0"><b style="color:${c.col}">Input ${c.id}</b>${badge(s)}
+        <span class="muted">Gate ${s.gateLabel}${s.state === 'FILL' ? `, ${s.have} / ${s.gate} s` : s.r !== null ? ', ' + res(s.gate) : ''}</span></div>
+      ${readingHtml(s, c)}${fillHtml(s)}<div class="row">${gateSeg(c)}</div><div style="margin-top:10px">${trend(c)}</div></div>`; }).join('')}</div>
+      <div class="row">${limitSelect()}</div>` },
+  C: { name: 'One table, a row per channel', html: () => `<table><tr><th>Input</th><th>Reading</th><th>State</th><th>Gate</th><th>Gate in use</th><th>Resolution</th></tr>
+      ${CH.map(c => { const s = st(c); return `<tr><td><b style="color:${c.col}">${c.id}</b></td>
+        <td style="font-size:1.6rem;font-weight:bold;white-space:nowrap;color:${s.r === null ? '#999' : c.col}">${s.r === null ? '- - -' : fmt(s.r, s.gate).join(' ')}</td>
+        <td>${badge(s)}${fillHtml(s)}</td><td>${gateSelect(c)}</td><td>${s.state === 'FILL' ? s.have + ' / ' + s.gate : s.gate} s${c.gateSet === 'AUTO' ? ' (Auto)' : ''}</td>
+        <td>${s.r !== null ? res(s.gate) : '–'}</td></tr>`; }).join('')}</table>
+      <div class="row">${limitSelect()}</div>` },
+};
+
+// ---------- shell ----------
+const KEYS = ['lcd-A', 'lcd-B', 'lcd-C', 'web-A', 'web-B', 'web-C'];
+let variant = new URLSearchParams(location.search).get('variant'); if (!KEYS.includes(variant)) variant = 'lcd-A';
+const label = v => { const [k, l] = v.split('-'); return (k === 'lcd' ? 'LCD ' : 'Web ') + l + ' (' + (k === 'lcd' ? LCD : WEB)[l].name + ')'; };
+function setVariant(v) { variant = v; history.replaceState(null, '', '?variant=' + v + location.search.replace(/^\?|variant=[^&]*&?/g, '').replace(/^(?=.)/, '&')); build(); }
+function cycle(d) { setVariant(KEYS[(KEYS.indexOf(variant) + d + KEYS.length) % KEYS.length]); }
+document.getElementById('prev').onclick = () => cycle(-1);
+document.getElementById('next').onclick = () => cycle(1);
+addEventListener('keydown', e => {
+  if (e.target.matches('input,textarea,select,[contenteditable]')) return;
+  if (e.key === 'ArrowLeft') cycle(-1); else if (e.key === 'ArrowRight') cycle(1);
+  else if (variant.startsWith('lcd') && '1234'.includes(e.key)) press(variant.slice(4), +e.key);
+});
+const opt = (o, cur) => Object.entries(o).map(([k, v]) => `<option value="${k}" ${k === cur ? 'selected' : ''}>${Array.isArray(v) ? v[0] : v}</option>`).join('');
+const simPanel = () => `<div class="sim opts"><b>Simulation</b>
+  <label>PPS <select id="pps">${opt({ok: 'Valid', nopps: 'No PPS', notime: 'PPS, no GNSS time'}, sim.pps)}</select></label>
+  ${CH.map(c => `<label>Input ${c.id} <select data-src="${c.id}">${opt(SRC, c.src)}</select></label>`).join('')}
+  <label>Speed <select id="spd">${opt({1: '1×', 10: '10×', 100: '100×'}, String(sim.speed))}</select></label>
+  <button id="stepA">Input A +50 Hz</button><button id="pc">Power cycle</button></div>`;
+function build() {
+  const root = document.getElementById('root'); const [kind, v] = variant.split('-');
+  document.getElementById('vlabel').textContent = label(variant);
+  if (kind === 'lcd') {
+    root.innerHTML = `${simPanel()}<div class="lcdwrap"><div class="note">LCD ${v}: ${LCD[v].name}. 320 × 170 drawn at ×3. Magenta dashes: the Icon Window.
+      Keys 1–4 (or the buttons) are the Soft Keys; Soft Key 1 is always Next. The legend covers the bottom 30 px for 5 s after a press,
+      and the first press after it hides only brings it back. The Auto Gate limit isn't on this page: it's on the Application Service's page.</div>
+      <canvas class="lcd" id="cv" width="${W * SC}" height="${H * SC}"></canvas>
+      <div class="keys">${[1, 2, 3, 4].map(k => `<button data-k="${k}">Soft Key ${k}</button>`).join('')}</div>
+      <div class="opts"><label><input type="checkbox" id="ah" ${lcd.autoHide ? 'checked' : ''}> Legend hides after 5 s</label>
+      <label><input type="checkbox" id="iw" ${lcd.showIW ? 'checked' : ''}> Outline the Icon Window</label></div>
+      <details><summary>State: both channels</summary><pre id="state"></pre></details></div>`;
+    root.querySelectorAll('.keys button').forEach(b => b.onclick = () => press(v, +b.dataset.k));
+    document.getElementById('ah').onchange = e => { lcd.autoHide = e.target.checked; lcd.legend = true; lcd.lastKey = Date.now(); };
+    document.getElementById('iw').onchange = e => lcd.showIW = e.target.checked;
+  } else {
+    root.innerHTML = `${simPanel()}<nav class="tabs">${['Sky', 'Azimuth History', 'Receiver', 'Satellites', 'Clock', 'Counter', 'Settings']
+      .map((t, i) => `<span class="tab ${i === 5 ? 'active' : ''}">${t}</span>`).join('')}</nav>
+      <section class="panel"><div id="web"></div><details><summary>State: both channels</summary><pre id="state"></pre></details></section>`;
+    // Delegated so the controls keep working when the panel re-renders.
+    document.getElementById('web').onchange = e => {
+      const t = e.target; if (t.dataset.gate) setGate(CH.find(c => c.id === t.dataset.gate), t.value === 'AUTO' ? 'AUTO' : +t.value);
+      if (t.id === 'lim') { sim.limit = +t.value; for (const c of CH) c.auto = Math.min(c.auto, sim.limit); } render(); };
+    document.getElementById('web').onclick = e => { const t = e.target.closest('[data-seg]'); if (!t) return;
+      setGate(CH.find(c => c.id === t.dataset.seg), t.dataset.v === 'AUTO' ? 'AUTO' : +t.dataset.v); render(); };
+  }
+  document.getElementById('pps').onchange = e => { sim.pps = e.target.value; render(); };
+  root.querySelectorAll('[data-src]').forEach(s => s.onchange = e => { CH.find(c => c.id === s.dataset.src).src = e.target.value; });
+  document.getElementById('spd').onchange = e => { sim.speed = +e.target.value; restart(); };
+  document.getElementById('stepA').onclick = () => { CH[0].step += 50; };
+  document.getElementById('pc').onclick = () => { powerCycle(); render(); };
+  lcd.lastKey = Date.now(); render();
+}
+function render() {
+  const [kind, v] = variant.split('-');
+  if (kind === 'lcd') {
+    if (lcd.autoHide && lcd.legend && Date.now() - lcd.lastKey > 5000) lcd.legend = false;
+    drawLcd(document.getElementById('cv'), v);
+  } else if (!document.querySelector('#web select:focus')) document.getElementById('web').innerHTML = WEB[v].html();
+  document.getElementById('state').textContent = 'PPS ' + sim.t + ', ' + sim.pps + ', Auto Gate limit ' + sim.limit + ' s\n' +
+    CH.map(c => JSON.stringify({...st(c), history: avail(c) + ' s', source: SRC[c.src][0]})).join('\n');
+}
+let timer; function restart() { clearInterval(timer); timer = setInterval(() => { tick(); if (!variant.startsWith('lcd')) render(); }, 1000 / sim.speed); }
+// ?warm=N runs N PPS ahead, so long Gates are already full when the page opens.
+for (let i = +new URLSearchParams(location.search).get('warm') || 0; i > 0; i--) tick();
+restart();
+setInterval(() => { if (variant.startsWith('lcd')) render(); }, 100);
+build();
+</script>
+</body>
+</html>
