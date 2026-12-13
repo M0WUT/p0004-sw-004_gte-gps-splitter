@@ -110,14 +110,16 @@ function sky(g, cx, cy, r, opts) {
     g.moveTo(cx - dx, cy + dy); g.lineTo(cx + dx, cy - dy); }
   g.stroke();
   g.font = '10px Montserrat, Arial, sans-serif'; g.fillStyle = '#aaa'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  // Each label 8 degrees off its own divider (N and S to the right, E and W above), one distance inside the horizon,
-  // with a dark halo: the same as the Azimuth History plot.
-  g.strokeStyle = BG; g.lineWidth = 3; g.lineJoin = 'round'; g.fillStyle = '#ddd';
-  for (const [l, az, off] of [['N', 0, 8], ['E', 90, -8], ['S', 180, -8], ['W', 270, 8]]) {
-    const a = (az + off) * Math.PI / 180, x = cx + (r - 8) * Math.sin(a), y = cy - (r - 8) * Math.cos(a);
+  // Ring and N/E/S/W labels: the Azimuth History plot's style (8 px, grey, dark halo). N/E/S/W sit centred on
+  // their own divider, one distance inside the horizon, on top of the line.
+  g.font = '8px Montserrat, Arial, sans-serif'; g.fillStyle = '#777'; g.strokeStyle = BG; g.lineWidth = 3; g.lineJoin = 'round';
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  for (const [l, az] of [['N', 0], ['E', 90], ['S', 180], ['W', 270]]) {
+    const x = cx + (r - 6) * Math.sin(az * Math.PI / 180), y = cy - (r - 6) * Math.cos(az * Math.PI / 180);
     g.strokeText(l, x, y); g.fillText(l, x, y);
   }
-  for (const e of [30, 60]) txt(g, e + '\u00b0', cx - 2, cy - r * (90 - e) / 90 + 1, 10, '#777', 'right');
+  g.textAlign = 'right'; g.textBaseline = 'top';
+  for (const e of [30, 60]) { const y = cy - r * (90 - e) / 90 + 1; g.strokeText(e + '\u00b0', cx - 2, y); g.fillText(e + '\u00b0', cx - 2, y); }
   const t8 = new Set(top8());
   for (const s of plotted()) {
     const rr = r * (90 - s.el) / 90, a = s.az * Math.PI / 180;
