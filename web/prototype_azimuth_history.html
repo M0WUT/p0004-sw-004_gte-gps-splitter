@@ -121,7 +121,7 @@ function colour(v) {
   const t = Math.max(0, Math.min(1, (v - 18) / (46 - 18)));   // red -> amber -> green
   const h = t * 120; return `hsl(${h},75%,${45 + t * 5}%)`;
 }
-const R0 = 15, R1 = 50;   // radial / vertical scale of C/N0, dB-Hz
+let R0 = 20, R1 = 45;   // radial / vertical scale of C/N0, dB-Hz: R0 at the centre, R1 at the edge (higher clips to the edge)
 const frac = v => Math.max(0.06, Math.min(1, (v - R0) / (R1 - R0)));
 function dur(s) { const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60);
   return h >= 24 ? Math.floor(h / 24) + ' d ' + (h % 24) + ' h' : h ? h + ' h ' + m + ' min' : m + ' min ' + (s % 60) + ' s'; }
@@ -169,7 +169,7 @@ function polar(g, cx, cy, R, web) {
   for (const v of [25, 35, 45]) { g.beginPath(); g.arc(cx, cy, R * lin(v), 0, 7); g.stroke(); }
   g.beginPath();
   for (let az = 0; az < 180; az += 45) {   // dividers every 45 degrees
-    const L = web ? R : R - 12;   // on the LCD the N/E/S/W labels sit inside R: stop short of them
+    const L = web ? R : R - 15;   // on the LCD the N/E/S/W labels sit inside the edge ring: stop short of them
     const dx = L * Math.sin(az * D2R), dy = L * Math.cos(az * D2R); g.moveTo(cx - dx, cy + dy); g.lineTo(cx + dx, cy - dy);
   }
   g.stroke();
@@ -214,9 +214,11 @@ function polar(g, cx, cy, R, web) {
   const fs = web ? 12 : 8, col = web ? '#bbb' : '#777';
   for (const v of [25, 35]) txt(g, String(v), cx + 2, cy - R * lin(v) - fs - 1, fs, col);
   // N/E/S/W: each centred (both ways) at the same distance from the plot's centre.
-  const d = web ? R + 14 : R - 4, fpx = web ? 14 : 10;
-  g.font = fpx + 'px Montserrat, Arial, sans-serif'; g.fillStyle = web ? '#ccc' : '#aaa'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  for (const [l, ux, uy] of [['N', 0, -1], ['E', 1, 0], ['S', 0, 1], ['W', -1, 0]]) g.fillText(l, cx + ux * d, cy + uy * d);
+  // On the LCD they sit just inside the edge ring, over the data, with a dark halo so they stay legible.
+  const d = web ? R + 14 : R - 8, fpx = web ? 14 : 10;
+  g.font = fpx + 'px Montserrat, Arial, sans-serif'; g.fillStyle = web ? '#ccc' : '#ddd'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.strokeStyle = BG; g.lineWidth = 3; g.lineJoin = 'round';
+  for (const [l, ux, uy] of [['N', 0, -1], ['E', 1, 0], ['S', 0, 1], ['W', -1, 0]]) { if (!web) g.strokeText(l, cx + ux * d, cy + uy * d); g.fillText(l, cx + ux * d, cy + uy * d); }
   g.textBaseline = 'top';
 }
 
@@ -408,6 +410,7 @@ function knobsHtml() {
    ${sel('ke', 'Count satellites', knobs.elMax, [[90, 'at any elevation'], [45, 'below 45°'], [30, 'below 30°'], [20, 'below 20°']])}
    ${sel('kg', 'A: gradient', knobs.grad, [['fade', 'radius colours, fading in to the edge'], ['radius', 'by radius (C/N0 level)'], ['direction', 'by direction (each bearing\'s average)']])}
    <label><input type="checkbox" id="ko" ${knobs.outline ? 'checked' : ''}> A: outline</label>
+   ${sel('kr', 'Plot centre', R0, [[15, '15 dB-Hz'], [20, '20 dB-Hz']])}
    ${sel('kc', 'A0/B/C colour', knobs.colour, [['bands', 'quality bands'], ['ramp', 'continuous ramp']])}
    <label><input type="checkbox" id="ks" ${knobs.sbas ? 'checked' : ''}> Include SBAS (geostationary)</label>
    <label><input type="checkbox" id="kf" ${knobs.confirm ? 'checked' : ''}> Reset asks to confirm</label></div>
@@ -417,7 +420,7 @@ function knobsHtml() {
 function wireKnobs() {
   const on = (id, f) => { const el = document.getElementById(id); if (el) el.onchange = e => { f(e.target); render(); }; };
   on('kb', t => knobs.bin = +t.value); on('ke', t => knobs.elMax = +t.value); on('kc', t => knobs.colour = t.value);
-  on('ks', t => knobs.sbas = t.checked); on('kg', t => knobs.grad = t.value); on('ko', t => knobs.outline = t.checked); on('kf', t => knobs.confirm = t.checked);
+  on('ks', t => knobs.sbas = t.checked); on('kg', t => knobs.grad = t.value); on('kr', t => R0 = +t.value); on('ko', t => knobs.outline = t.checked); on('kf', t => knobs.confirm = t.checked);
   on('sc', t => scenario = t.value); on('sp', t => speed = +t.value);
 }
 function build() {
