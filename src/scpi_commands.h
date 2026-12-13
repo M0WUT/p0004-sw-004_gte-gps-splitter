@@ -138,7 +138,7 @@
  * command: APPLication:GNSS:SATellite:LIST
  * form: query
  * brief: List every visible satellite.
- * details: Six fields per satellite, all satellites in one comma-separated line: constellation (GPS, GAL, GLO, BDS, QZSS or SBAS), satellite number, elevation in degrees, azimuth in degrees, C/N0 in dBHz, and 1 if used in the fix, else 0.
+ * details: Six fields per satellite, all satellites in one comma-separated line: constellation (GPS, GAL, GLO, BDS, QZSS or SBAS), satellite number, elevation in degrees, azimuth in degrees, C/N0 in dB-Hz, and 1 if used in the fix, else 0.
  * response: constellation,number,elevation,azimuth,cn0,used for each satellite
  * group: GNSS
  * example: APPL:GNSS:SAT:LIST? | GPS,5,62,301,44,1,GAL,11,18,95,31,0 | GPS 5 high in the north-west, used; Galileo 11 low in the east, not used.
@@ -159,7 +159,7 @@
  * form: query
  * brief: Read the Azimuth History.
  * details: The bin layout is fixed by the Azimuth History page prototype, and this block will be updated to match.
- * response: The average C/N0 in dBHz of each azimuth bin, comma-separated, starting at north and going clockwise; 9.91E37 for a bin with no data
+ * response: The average C/N0 in dB-Hz of each azimuth bin, comma-separated, starting at north and going clockwise; 9.91E37 for a bin with no data
  * group: GNSS
  * example: APPL:GNSS:AZIM:DATA? | 38.5,40.1,9.91E37,35.0 | Four bins, one with nothing seen yet.
  */
