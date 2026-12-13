@@ -108,11 +108,13 @@ function maidenhead(lat, lon) {
   lon += 180; lat += 90;
   const A = 'ABCDEFGHIJKLMNOPQR', a = 'abcdefghijklmnopqrstuvwx';
   return A[Math.floor(lon/20)] + A[Math.floor(lat/10)] + Math.floor(lon%20/2) + Math.floor(lat%10)
-    + a[Math.floor(lon%2*12)] + a[Math.floor(lat%1*24)];
+    + a[Math.floor(lon%2*12)] + a[Math.floor(lat%1*24)]
+    + Math.floor(lon%(1/12)*120) + Math.floor(lat%(1/24)*240)            // extended square
+    + a[Math.floor(lon%(1/120)*2880)] + a[Math.floor(lat%(1/240)*5760)];  // sub-extended: 10 characters
 }
 const FIX = ['No fix', 'DR', '2D', '3D', 'GNSS+DR', 'Time only'];
 const pos = s => s.fixType ? {lat: n(Math.abs(s.lat), 5) + '° ' + (s.lat >= 0 ? 'N' : 'S'),
-  lon: n(Math.abs(s.lon), 5) + '° ' + (s.lon >= 0 ? 'E' : 'W'), loc: maidenhead(s.lat, s.lon)} : {lat: '–', lon: '–', loc: '------'};
+  lon: n(Math.abs(s.lon), 5) + '° ' + (s.lon >= 0 ? 'E' : 'W'), loc: maidenhead(s.lat, s.lon)} : {lat: '–', lon: '–', loc: '----------'};
 const tAccS = v => v === null ? '–' : v >= 1e6 ? n(v / 1e6, 1) + ' ms' : v >= 1e3 ? n(v / 1e3, 1) + ' µs' : n(v, 0) + ' ns';
 const hms = s => { s = Math.floor(s); return Math.floor(s / 3600) + ':' + String(Math.floor(s / 60) % 60).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); };
 // Health lamps: [label, colour, short text]
@@ -124,7 +126,7 @@ function lamps(s) {
     ['Antenna', s.ant === 'OK' ? OK : BAD, s.ant === 'OK' ? 'OK' : s.ant === 'SHORT' ? 'Short circuit' : 'Open circuit'],
     ['Jamming', [OFF, OK, WARN, BAD][s.jam], ['Unknown', 'None', 'Warning', 'Critical'][s.jam]],
     ['Fix', s.fixType === 3 ? OK : s.fixType ? WARN : BAD, FIX[s.fixType] + (s.fixType ? ', ' + s.used + ' used' : '')],
-    ['Time', s.resolved && s.tAcc !== null && s.tAcc < 1e3 ? OK : s.tAcc !== null ? WARN : BAD,
+    ['Time', !s.resolved || s.tAcc === null ? BAD : s.tAcc < 1e3 ? OK : WARN,
       s.resolved ? '±' + tAccS(s.tAcc) : 'Not resolved'],
     ['PPS', s.ppsLocked ? OK : BAD, s.ppsLocked ? 'Locked' : 'Not locked'],
   ];
@@ -207,17 +209,21 @@ const LCD = {
   C: { name: 'Health lamps left, key numbers right', keys: () => ['Next', '', '', ''], key() {},
     draw(g, s) {
       lamps(s).forEach(([l, c, t], i) => {
-        const y = 6 + i * 22; g.beginPath(); g.arc(11, y + 7, 6, 0, 7); g.fillStyle = c; g.fill();
-        txt(g, l, 22, y, 12, '#fff', 'left', true); txt(g, t, 22, y + 12, 10, '#aaa');
+        const y = 3 + i * 23; g.beginPath(); g.arc(8, y + 7, 5, 0, 7); g.fillStyle = c; g.fill();
+        txt(g, l, 17, y, 12, '#fff', 'left', true); txt(g, t, 17, y + 12, 10, '#aaa');
       });
-      g.fillStyle = '#2a2a2a'; g.fillRect(132, 4, 1, 134);
-      const p = pos(s);
-      txt(g, p.loc, 140, 24, 24, ORANGE, 'left', true);
-      txt(g, p.lat + '  ' + p.lon, 140, 52, 10, '#ccc');
-      rows(g, 140, 70, 176, 13, [['Height (MSL)', s.hMSL === null ? '–' : n(s.hMSL, 1) + ' m'],
-        ['Accuracy H / V', s.hAcc === null ? '–' : n(s.hAcc, 1) + ' / ' + n(s.vAcc, 1) + ' m'],
-        ['HDOP / PDOP', s.hdop === null ? '–' : n(s.hdop, 2) + ' / ' + n(s.pdop, 2)],
-        ['UTC', time(s)], ['Used / tracked', s.used + ' / ' + s.tracked]]);
+      g.fillStyle = '#2a2a2a'; g.fillRect(92, 4, 1, 134);
+      if (!s.rx) return;
+      const p = pos(s), X = 98, R = 316;
+      txt(g, p.loc, X, 22, 20, ORANGE, 'left', true);
+      txt(g, p.lat + '   ' + p.lon, X, 46, 12, '#ccc');
+      [['Height (MSL)', s.hMSL === null ? '\u2013' : n(s.hMSL, 1) + ' m'],
+       ['Accuracy H / V', s.hAcc === null ? '\u2013' : n(s.hAcc, 1) + ' / ' + n(s.vAcc, 1) + ' m'],
+       ['HDOP / PDOP', s.hdop === null ? '\u2013' : n(s.hdop, 2) + ' / ' + n(s.pdop, 2)],
+       ['UTC', time(s)]].forEach(([l, v], i) => { txt(g, l, X, 62 + i * 13, 12, '#888'); txt(g, v, R, 62 + i * 13, 12, '#eee', 'right'); });
+      // used / tracked for each constellation
+      let x = X; for (const k of 'GERCJS') { const [u, t] = s.per[k];
+        txt(g, CONST[k].s, x, 116, 10, CONST[k].c); txt(g, u + '/' + t, x, 127, 10, '#ccc'); x += 37; }
     }},
 };
 function drawLcd(cv, v) {
@@ -235,7 +241,7 @@ function press(v, k) {
 }
 
 // ---------- web drawing ----------
-const tr = (l, v, src, cls) => `<tr><th>${l}</th><td class="${cls || ''}">${v}${src ? ` <span class="src" title="UBX source">${src}</span>` : ''}</td></tr>`;
+const tr = (l, v, src, cls) => `<tr><th>${l}</th><td class="${cls || ''}"${src ? ` title="UBX: ${src}"` : ''}>${v}</td></tr>`;
 function sections(s, src) {   // [title, rows] shared by web A and B
   const p = pos(s), S = src ? x => x : () => '';
   return [
@@ -278,7 +284,7 @@ function spark(key, label, fmt, col) {
 const WEB = {
   A: { name: 'Cards, one per group', html: s => s.rx ? '<div class="cards">' + sections(s, false).map(([t, r]) =>
       `<div class="card"><h3>${t}</h3><table>${r.join('')}</table></div>`).join('') + '</div>' : noRxWeb },
-  B: { name: 'Health lamps + one long table with UBX sources', html: s => s.rx ? lampHtml(s) + '<table>' + sections(s, true).map(([t, r]) =>
+  B: { name: 'Health lamps + one long table (UBX source on hover)', html: s => s.rx ? lampHtml(s) + '<table>' + sections(s, true).map(([t, r]) =>
       `<tr class="sec"><th colspan="2">${t}</th></tr>${r.join('')}`).join('') + '</table>' : lampHtml(s) + noRxWeb },
   C: { name: 'Lamps + headline + 10-minute trends', html: s => {
       if (!s.rx) return lampHtml(s) + noRxWeb;
