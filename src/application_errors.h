@@ -20,3 +20,30 @@ GTE_ERROR_CODE(kReadWithoutPps, 1902, kWarning,
 // cleared by the Application when it comes back in range. Supplementary text
 // names the channel.
 GTE_ERROR_CODE(kOverRange, 1903, kWarning, "Frequency Counter input over range");
+
+// GNSS Receiver health Warnings. Each matches a status lamp on the receiver
+// details page and is raised when that lamp gets worse (green to amber, amber
+// to red, or green to red) and stays worse for 10 s. Supplementary text gives
+// the old and new state, such as "3D -> 2D". The Application clears it when the
+// lamp is green again. 1907-1909 are held back until their lamp has been green
+// once since power-up, so acquiring after boot raises nothing.
+
+// Raised when no UBX message has arrived for 3 s, or when the GNSS Receiver
+// answers the start-up probe at neither 115200 nor 9600 baud.
+GTE_ERROR_CODE(kReceiverLost, 1904, kWarning, "GNSS Receiver lost");
+
+// Raised when MON-RF reports the antenna short or open circuit.
+GTE_ERROR_CODE(kAntennaFault, 1905, kWarning, "GNSS antenna fault");
+
+// Raised when MON-RF's jamming state rises to warning or critical.
+GTE_ERROR_CODE(kJamming, 1906, kWarning, "GNSS jamming detected");
+
+// Raised when the fix drops from 3D to 2D or time-only, or is lost.
+GTE_ERROR_CODE(kFixDegraded, 1907, kWarning, "GNSS fix degraded");
+
+// Raised when the time is no longer fully resolved, or its accuracy is worse
+// than 1 us.
+GTE_ERROR_CODE(kTimeDegraded, 1908, kWarning, "GNSS time degraded");
+
+// Raised when TIM-TP says the next PPS edge is not locked to GNSS.
+GTE_ERROR_CODE(kPpsNotLocked, 1909, kWarning, "PPS not locked to GNSS");

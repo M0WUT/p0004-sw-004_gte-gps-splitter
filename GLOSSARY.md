@@ -32,6 +32,10 @@ _Avoid_: gate time (in seconds unrelated to PPS), window
 The Gate setting under which a channel lengthens its own Gate while successive readings agree, and drops back to one PPS period when its input changes.
 _Avoid_: autorange, auto gate time
 
+**Locator**:
+The Maidenhead grid locator of the GNSS Receiver's position, worked out from its latitude and longitude.
+_Avoid_: grid square, QTH locator, Maidenhead (on its own)
+
 **Tracked satellite**:
 A satellite whose signal the **GNSS Receiver** is receiving, whether or not it is a **Used satellite**.
 _Avoid_: seen, visible, in view
