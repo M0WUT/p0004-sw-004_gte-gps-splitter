@@ -104,13 +104,19 @@ function txt(g, s, x, y, px, col, align, bold) {
 function sky(g, cx, cy, r, opts) {
   g.strokeStyle = '#3a3a3a'; g.lineWidth = 1;
   for (const e of [0, 30, 60]) { g.beginPath(); g.arc(cx, cy, r * (90 - e) / 90, 0, 7); g.stroke(); }
-  // Dividers every 45 degrees, stopping short of the N/E/S/W labels, which are centred at one distance inside the horizon.
+  // Dividers every 45 degrees, all the way to the horizon.
   g.beginPath();
-  for (let az = 0; az < 180; az += 45) { const L = r - 14, dx = L * Math.sin(az * Math.PI / 180), dy = L * Math.cos(az * Math.PI / 180);
+  for (let az = 0; az < 180; az += 45) { const L = r, dx = L * Math.sin(az * Math.PI / 180), dy = L * Math.cos(az * Math.PI / 180);
     g.moveTo(cx - dx, cy + dy); g.lineTo(cx + dx, cy - dy); }
   g.stroke();
   g.font = '10px Montserrat, Arial, sans-serif'; g.fillStyle = '#aaa'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  for (const [l, ux, uy] of [['N', 0, -1], ['E', 1, 0], ['S', 0, 1], ['W', -1, 0]]) g.fillText(l, cx + ux * (r - 7), cy + uy * (r - 7));
+  // Each label 8 degrees off its own divider (N and S to the right, E and W above), one distance inside the horizon,
+  // with a dark halo: the same as the Azimuth History plot.
+  g.strokeStyle = BG; g.lineWidth = 3; g.lineJoin = 'round'; g.fillStyle = '#ddd';
+  for (const [l, az, off] of [['N', 0, 8], ['E', 90, -8], ['S', 180, -8], ['W', 270, 8]]) {
+    const a = (az + off) * Math.PI / 180, x = cx + (r - 8) * Math.sin(a), y = cy - (r - 8) * Math.cos(a);
+    g.strokeText(l, x, y); g.fillText(l, x, y);
+  }
   for (const e of [30, 60]) txt(g, e + '\u00b0', cx - 2, cy - r * (90 - e) / 90 + 1, 10, '#777', 'right');
   const t8 = new Set(top8());
   for (const s of plotted()) {
@@ -154,7 +160,7 @@ const LCD = {
   A: { name: 'Plot left, C/N0 bars right', keys: () => ['Next', lcd.labels ? 'No IDs' : 'IDs', '', ''],
     key(k) { if (k === 2) lcd.labels = !lcd.labels; },
     draw(g, f) {
-      sky(g, 84, 85, 80, {labels: lcd.labels ? 'all' : 'none'}); lcdKey(g);
+      sky(g, 86, 85, 84, {labels: lcd.labels ? 'all' : 'none'}); lcdKey(g);
       txt(g, f.time, 174, 22, 16, '#fff', 'left', true); txt(g, 'UTC', 262, 26, 10, '#888');
       txt(g, f.loc, 174, 40, 12, ORANGE, 'left', true); txt(g, f.type + ' ' + f.used + '/' + f.seen, 316, 41, 10, '#ccc', 'right');
       txt(g, 'Satellite', 174, 56, 10, '#888'); txt(g, 'C/N0 (dB-Hz)', 318, 56, 10, '#888', 'right');
@@ -196,7 +202,7 @@ const LCD = {
       });
     }},
 };
-const PLOT_CENTRE = {A: [84, 85], B: [85, 85], C: [158, 96]};
+const PLOT_CENTRE = {A: [86, 85], B: [85, 85], C: [158, 96]};
 function noRx(g, v) { const [x, y] = PLOT_CENTRE[v]; g.fillStyle = BG; g.fillRect(x - 70, y - 12, 140, 22);
   txt(g, 'No GNSS Receiver', x, y - 9, 14, ORANGE, 'center', true); }
 function noFix(g, v) { const [x, y] = PLOT_CENTRE[v]; g.fillStyle = BG; g.fillRect(x - 28, y - 9, 56, 18);
