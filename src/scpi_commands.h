@@ -13,7 +13,13 @@
 // Rule (wayfinder ticket "Prototype: Sky plot page", issue #6): every one of the
 // Application's Config Parameters has an alias under APPLication:, with the same
 // checks and EEPROM save as SYSTem:GTE:PARameter "APPL",... So far they are
-// gateA, gateB, autoGateLimit (Frequency Counter) and skyPlotIds (Display).
+// gateA, gateB, autoGateLimit (Frequency Counter), skyPlotIds (Display) and the
+// Clock page's (Clock): showPrimaryClock, showSecondaryClock, secondaryUtcOffset,
+// secondaryAutoBst, secondaryClockSize, clockHours, clockFont, primaryClockColour,
+// secondaryClockColour, nixieGlowColour, nixieScrollEvery, sevenSegmentUnlit,
+// sevenSegmentSlanted and blinkSeparators. GTE Core's primaryUtcOffset and
+// primaryAutoBst are Linked into the Application, so they have aliases too;
+// every edit goes to CORE, with CORE's checks.
 #pragma once
 
 // ---------------------------------------------------------------- Frequency Counter
@@ -193,4 +199,343 @@
  * response: 1 if labels are shown, 0 if not
  * group: Display
  * example: APPL:DISP:SKY:IDS? | 0 | No ID labels (the default).
+ */
+
+// ---------------------------------------------------------------- Clock
+// Decided in the wayfinder ticket "Prototype: Clock page", issue #10.
+
+/** @scpi
+ * command: APPLication:DISPlay:CLOCk:PRIMary:STATe
+ * form: set
+ * syntax: APPLication:DISPlay:CLOCk:PRIMary:STATe <state>|ON|OFF|DEF
+ * brief: Show or hide the Primary clock on the Clock page.
+ * details: An alias of the showPrimaryClock Config Parameter. With both clocks hidden the Clock page stays in the carousel and says so. DEF is ON.
+ * param: state | boolean 0, 1, ON, OFF or DEF | 1 or ON shows the Primary clock
+ * errors: -224
+ * group: Clock
+ * example: APPL:DISP:CLOC:PRIM:STAT OFF | Only the Secondary clock is shown.
+ */
+
+/** @scpi
+ * command: APPLication:DISPlay:CLOCk:PRIMary:STATe
+ * form: query
+ * brief: Read whether the Primary clock is shown.
+ * response: 1 if shown, 0 if not
+ * group: Clock
+ * example: APPL:DISP:CLOC:PRIM:STAT? | 1 | The Primary clock is shown.
+ */
+
+/** @scpi
+ * command: APPLication:DISPlay:CLOCk:SECondary:STATe
+ * form: set
+ * syntax: APPLication:DISPlay:CLOCk:SECondary:STATe <state>|ON|OFF|DEF
+ * brief: Show or hide the Secondary clock on the Clock page.
+ * details: An alias of the showSecondaryClock Config Parameter. While both clocks give the same time, only the Primary clock is shown. DEF is ON.
+ * param: state | boolean 0, 1, ON, OFF or DEF | 1 or ON shows the Secondary clock
+ * errors: -224
+ * group: Clock
+ * example: APPL:DISP:CLOC:SEC:STAT OFF | Only the Primary clock is shown.
+ */
+
+/** @scpi
+ * command: APPLication:DISPlay:CLOCk:SECondary:STATe
+ * form: query
+ * brief: Read whether the Secondary clock is shown.
+ * response: 1 if shown, 0 if not
+ * group: Clock
+ * example: APPL:DISP:CLOC:SEC:STAT? | 1 | The Secondary clock is shown.
+ */
+
+/** @scpi
+ * command: APPLication:DISPlay:CLOCk:PRIMary:OFFSet
+ * form: set
+ * syntax: APPLication:DISPlay:CLOCk:PRIMary:OFFSet <hours>|MIN|MAX|DEF
+ * brief: Set the Primary clock's offset from UTC.
+ * details: A Linked alias of GTE Core's primaryUtcOffset Config Parameter: the Primary clock is GTE's local time, used for every timestamp GTE shows or records, so the value is stored once, in CORE. Refused with -221 while the Primary clock's Auto-BST is on. DEF is 0.
+ * param: hours | number -12 to 14 in steps of 0.25, MIN, MAX or DEF | Offset from UTC in hours
+ * errors: -221, -222, -224
+ * group: Clock
+ * example: APPL:DISP:CLOC:PRIM:OFFS 5.5 | The Primary clock shows UTC+5:30.
+ */
+
+/** @scpi
+ * command: APPLication:DISPlay:CLOCk:PRIMary:OFFSet
+ * form: query
+ * brief: Read the Primary clock's offset from UTC.
+ * response: Hours, a multiple of 0.25 (the fixed offset, even while Auto-BST is on)
+ * group: Clock
+ * example: APPL:DISP:CLOC:PRIM:OFFS? | 0 | The Primary clock shows UTC.
+ */
+
+/** @scpi
+ * command: APPLication:DISPlay:CLOCk:PRIMary:BST
+ * form: set
+ * syntax: APPLication:DISPlay:CLOCk:PRIMary:BST <state>|ON|OFF|DEF
+ * brief: Turn the Primary clock's Auto-BST on or off.
+ * details: A Linked alias of GTE Core's primaryAutoBst Config Parameter. While it is on, the Primary clock follows UK rules, GMT in winter and BST in summer, and is labelled GMT or BST. DEF is OFF.
+ * param: state | boolean 0, 1, ON, OFF or DEF | 1 or ON follows UK rules
+ * errors: -224
+ * group: Clock
+ * example: APPL:DISP:CLOC:PRIM:BST ON | The Primary clock shows GMT or BST.
+ */
+
+/** @scpi
+ * command: APPLication:DISPlay:CLOCk:PRIMary:BST
+ * form: query
+ * brief: Read whether the Primary clock's Auto-BST is on.
+ * response: 1 if on, 0 if off
+ * group: Clock
+ * example: APPL:DISP:CLOC:PRIM:BST? | 0 | Auto-BST is off.
+ */
+
+/** @scpi
+ * command: APPLication:DISPlay:CLOCk:SECondary:OFFSet
+ * form: set
+ * syntax: APPLication:DISPlay:CLOCk:SECondary:OFFSet <hours>|MIN|MAX|DEF
+ * brief: Set the Secondary clock's offset from UTC.
+ * details: An alias of the secondaryUtcOffset Config Parameter. Refused with -221 while the Secondary clock's Auto-BST is on. DEF is 0.
+ * param: hours | number -12 to 14 in steps of 0.25, MIN, MAX or DEF | Offset from UTC in hours
+ * errors: -221, -222, -224
+ * group: Clock
+ * example: APPL:DISP:CLOC:SEC:OFFS -5 | The Secondary clock shows UTC-5.
+ */
+
+/** @scpi
+ * command: APPLication:DISPlay:CLOCk:SECondary:OFFSet
+ * form: query
+ * brief: Read the Secondary clock's offset from UTC.
+ * response: Hours, a multiple of 0.25
+ * group: Clock
+ * example: APPL:DISP:CLOC:SEC:OFFS? | 0 | The Secondary clock shows UTC.
+ */
+
+/** @scpi
+ * command: APPLication:DISPlay:CLOCk:SECondary:BST
+ * form: set
+ * syntax: APPLication:DISPlay:CLOCk:SECondary:BST <state>|ON|OFF|DEF
+ * brief: Turn the Secondary clock's Auto-BST on or off.
+ * details: An alias of the secondaryAutoBst Config Parameter. While it is on, the Secondary clock follows UK rules, GMT in winter and BST in summer, and is labelled GMT or BST. DEF is OFF.
+ * param: state | boolean 0, 1, ON, OFF or DEF | 1 or ON follows UK rules
+ * errors: -224
+ * group: Clock
+ * example: APPL:DISP:CLOC:SEC:BST ON | The Secondary clock shows GMT or BST.
+ */
+
+/** @scpi
+ * command: APPLication:DISPlay:CLOCk:SECondary:BST
+ * form: query
+ * brief: Read whether the Secondary clock's Auto-BST is on.
+ * response: 1 if on, 0 if off
+ * group: Clock
+ * example: APPL:DISP:CLOC:SEC:BST? | 0 | Auto-BST is off.
+ */
+
+/** @scpi
+ * command: APPLication:DISPlay:CLOCk:SECondary:SIZE
+ * form: set
+ * syntax: APPLication:DISPlay:CLOCk:SECondary:SIZE BIG|SMALl|DEF
+ * brief: Set the Secondary clock's size on the Clock page.
+ * details: An alias of the secondaryClockSize Config Parameter. BIG gives two equal rows on the LCD (equal cards on the web page) with full-size seconds; SMALl gives the Primary clock large with the Secondary clock on a line below (2 : 1 cards), with small seconds. DEF is BIG.
+ * param: size | BIG, SMALl or DEF | Secondary clock size
+ * errors: -224
+ * group: Clock
+ * example: APPL:DISP:CLOC:SEC:SIZE SMAL | The Primary clock fills the page.
+ */
+
+/** @scpi
+ * command: APPLication:DISPlay:CLOCk:SECondary:SIZE
+ * form: query
+ * brief: Read the Secondary clock's size.
+ * response: BIG or SMAL
+ * group: Clock
+ * example: APPL:DISP:CLOC:SEC:SIZE? | BIG | Two equal rows.
+ */
+
+/** @scpi
+ * command: APPLication:DISPlay:CLOCk:HOURs
+ * form: set
+ * syntax: APPLication:DISPlay:CLOCk:HOURs 12|24|DEF
+ * brief: Show both clocks in 12 h or 24 h time.
+ * details: An alias of the clockHours Config Parameter. In 12 h the leading zero is blank and AM or PM is shown. Timestamps GTE records stay 24 h ISO 8601. DEF is 24.
+ * param: hours | 12, 24 or DEF | 12 h or 24 h
+ * errors: -224
+ * group: Clock
+ * example: APPL:DISP:CLOC:HOUR 12 | 2:05:09 PM.
+ */
+
+/** @scpi
+ * command: APPLication:DISPlay:CLOCk:HOURs
+ * form: query
+ * brief: Read whether the clocks show 12 h or 24 h time.
+ * response: 12 or 24
+ * group: Clock
+ * example: APPL:DISP:CLOC:HOUR? | 24 | 24 h time.
+ */
+
+/** @scpi
+ * command: APPLication:DISPlay:CLOCk:FONT
+ * form: set
+ * syntax: APPLication:DISPlay:CLOCk:FONT STANdard|SSEGment|NIXie|DEF
+ * brief: Set the font both clocks are drawn in.
+ * details: An alias of the clockFont Config Parameter. STANdard is the font shown as Default (Montserrat; DEF already means the default value in SCPI), SSEGment is Seven Segment and NIXie draws Nixie tubes. DEF is SSEGment.
+ * param: font | STANdard, SSEGment, NIXie or DEF | Clock font
+ * errors: -224
+ * group: Clock
+ * example: APPL:DISP:CLOC:FONT NIX | Nixie tubes.
+ */
+
+/** @scpi
+ * command: APPLication:DISPlay:CLOCk:FONT
+ * form: query
+ * brief: Read the clock font.
+ * response: STAN, SSEG or NIX
+ * group: Clock
+ * example: APPL:DISP:CLOC:FONT? | SSEG | Seven Segment.
+ */
+
+/** @scpi
+ * command: APPLication:DISPlay:CLOCk:PRIMary:COLour
+ * form: set
+ * syntax: APPLication:DISPlay:CLOCk:PRIMary:COLour <colour>|DEF
+ * brief: Set the colour of the Primary clock in the Standard and Seven Segment fonts.
+ * details: An alias of the primaryClockColour Config Parameter. Nixie uses the Glow colour instead. When only one clock is shown because both give the same time, it takes the Primary colour. DEF is "#FF3B1F".
+ * param: colour | string "#RRGGBB" or DEF | Colour as hex RGB
+ * errors: -224
+ * group: Clock
+ * example: APPL:DISP:CLOC:PRIM:COL "#FFFFFF" | The Primary clock is white.
+ */
+
+/** @scpi
+ * command: APPLication:DISPlay:CLOCk:PRIMary:COLour
+ * form: query
+ * brief: Read the colour of the Primary clock.
+ * response: String "#RRGGBB"
+ * group: Clock
+ * example: APPL:DISP:CLOC:PRIM:COL? | "#FF3B1F" | The default colour.
+ */
+
+/** @scpi
+ * command: APPLication:DISPlay:CLOCk:SECondary:COLour
+ * form: set
+ * syntax: APPLication:DISPlay:CLOCk:SECondary:COLour <colour>|DEF
+ * brief: Set the colour of the Secondary clock in the Standard and Seven Segment fonts.
+ * details: An alias of the secondaryClockColour Config Parameter. Nixie uses the Glow colour instead. When only one clock is shown because both give the same time, it takes the Primary colour. DEF is "#39FF6A".
+ * param: colour | string "#RRGGBB" or DEF | Colour as hex RGB
+ * errors: -224
+ * group: Clock
+ * example: APPL:DISP:CLOC:SEC:COL "#FFFFFF" | The Secondary clock is white.
+ */
+
+/** @scpi
+ * command: APPLication:DISPlay:CLOCk:SECondary:COLour
+ * form: query
+ * brief: Read the colour of the Secondary clock.
+ * response: String "#RRGGBB"
+ * group: Clock
+ * example: APPL:DISP:CLOC:SEC:COL? | "#39FF6A" | The default colour.
+ */
+
+/** @scpi
+ * command: APPLication:DISPlay:CLOCk:NIXie:COLour
+ * form: set
+ * syntax: APPLication:DISPlay:CLOCk:NIXie:COLour <colour>|DEF
+ * brief: Set the glow colour of the Nixie font.
+ * details: An alias of the nixieGlowColour Config Parameter, used for both clocks, the separator bulbs and AM/PM. DEF is "#FF7A1A".
+ * param: colour | string "#RRGGBB" or DEF | Glow colour as hex RGB
+ * errors: -224
+ * group: Clock
+ * example: APPL:DISP:CLOC:NIX:COL "#FF9030" | A warmer orange glow.
+ */
+
+/** @scpi
+ * command: APPLication:DISPlay:CLOCk:NIXie:COLour
+ * form: query
+ * brief: Read the glow colour of the Nixie font.
+ * response: String "#RRGGBB"
+ * group: Clock
+ * example: APPL:DISP:CLOC:NIX:COL? | "#FF7A1A" | The default glow.
+ */
+
+/** @scpi
+ * command: APPLication:DISPlay:CLOCk:NIXie:SCRoll
+ * form: set
+ * syntax: APPLication:DISPlay:CLOCk:NIXie:SCRoll <minutes>|MIN|MAX|DEF
+ * brief: Set how often the Nixie tubes run the slot-machine scroll.
+ * details: An alias of the nixieScrollEvery Config Parameter. At the start of every minute whose minute of the hour (on the Primary clock) is a multiple of it, the tubes start scrolling through every digit right to left and stop on the real digit left to right, taking under 2 s. It restarts each hour: 7 runs at :00, :07 ... :56, then :00. 0 turns it off. DEF is 1.
+ * param: minutes | integer 0 to 60, MIN, MAX or DEF | Interval in minutes; 0 is off
+ * errors: -222, -224
+ * group: Clock
+ * example: APPL:DISP:CLOC:NIX:SCR 15 | Scroll at :00, :15, :30 and :45.
+ */
+
+/** @scpi
+ * command: APPLication:DISPlay:CLOCk:NIXie:SCRoll
+ * form: query
+ * brief: Read how often the Nixie tubes scroll.
+ * response: Integer minutes; 0 is off
+ * group: Clock
+ * example: APPL:DISP:CLOC:NIX:SCR? | 1 | Every minute.
+ */
+
+/** @scpi
+ * command: APPLication:DISPlay:CLOCk:SSEGment:UNLit
+ * form: set
+ * syntax: APPLication:DISPlay:CLOCk:SSEGment:UNLit <state>|ON|OFF|DEF
+ * brief: Show or hide the unlit segments of the Seven Segment font.
+ * details: An alias of the sevenSegmentUnlit Config Parameter. When on, unlit segments show faintly, as on a real display. DEF is ON.
+ * param: state | boolean 0, 1, ON, OFF or DEF | 1 or ON shows unlit segments
+ * errors: -224
+ * group: Clock
+ * example: APPL:DISP:CLOC:SSEG:UNL OFF | Only lit segments are drawn.
+ */
+
+/** @scpi
+ * command: APPLication:DISPlay:CLOCk:SSEGment:UNLit
+ * form: query
+ * brief: Read whether unlit segments show.
+ * response: 1 if shown, 0 if not
+ * group: Clock
+ * example: APPL:DISP:CLOC:SSEG:UNL? | 1 | Unlit segments show.
+ */
+
+/** @scpi
+ * command: APPLication:DISPlay:CLOCk:SSEGment:SLANt
+ * form: set
+ * syntax: APPLication:DISPlay:CLOCk:SSEGment:SLANt <state>|ON|OFF|DEF
+ * brief: Slant the Seven Segment font or stand it upright.
+ * details: An alias of the sevenSegmentSlanted Config Parameter. DEF is ON.
+ * param: state | boolean 0, 1, ON, OFF or DEF | 1 or ON slants the digits
+ * errors: -224
+ * group: Clock
+ * example: APPL:DISP:CLOC:SSEG:SLAN OFF | Upright digits.
+ */
+
+/** @scpi
+ * command: APPLication:DISPlay:CLOCk:SSEGment:SLANt
+ * form: query
+ * brief: Read whether the Seven Segment font is slanted.
+ * response: 1 if slanted, 0 if upright
+ * group: Clock
+ * example: APPL:DISP:CLOC:SSEG:SLAN? | 1 | Slanted.
+ */
+
+/** @scpi
+ * command: APPLication:DISPlay:CLOCk:SEParator:BLINk
+ * form: set
+ * syntax: APPLication:DISPlay:CLOCk:SEParator:BLINk <state>|ON|OFF|DEF
+ * brief: Blink the clocks' separators once a second.
+ * details: An alias of the blinkSeparators Config Parameter. When on, the separators show for the first half of each second, timed from PPS, and go dark (or unlit) for the second half. DEF is OFF.
+ * param: state | boolean 0, 1, ON, OFF or DEF | 1 or ON blinks the separators
+ * errors: -224
+ * group: Clock
+ * example: APPL:DISP:CLOC:SEP:BLIN ON | The separators blink.
+ */
+
+/** @scpi
+ * command: APPLication:DISPlay:CLOCk:SEParator:BLINk
+ * form: query
+ * brief: Read whether the separators blink.
+ * response: 1 if blinking, 0 if steady
+ * group: Clock
+ * example: APPL:DISP:CLOC:SEP:BLIN? | 0 | Steady separators.
  */

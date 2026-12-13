@@ -52,6 +52,14 @@ _Avoid_: polar plot, satellite map, skyview
 The average **C/N0** of the **Tracked satellites** low in the sky in each direction around the horizon, gathered since power-up or since the user last reset it.
 _Avoid_: azimuth stats, signal map, all-time history; clear (for resetting it)
 
+**Primary clock**:
+GTE's local time: UTC plus its own offset or **Auto-BST**. Every time GTE shows or records, such as log timestamps, is in it, and the Clock page shows it first.
+_Avoid_: local clock, local time (for the Clock page's clock), main clock
+
+**Secondary clock**:
+A second time this Instrument's Clock page can show beside the **Primary clock**, with its own offset from UTC or **Auto-BST**. Nothing else uses it.
+_Avoid_: UTC clock, second clock, alternate clock
+
 **Auto-BST**:
-The setting under which the displayed local time follows UK rules, GMT in winter and BST in summer, instead of a fixed offset from UTC.
+The setting under which a clock follows UK rules, GMT in winter and BST in summer, instead of a fixed offset from UTC. The **Primary clock** and the **Secondary clock** each have their own.
 _Avoid_: DST, daylight saving, auto timezone
