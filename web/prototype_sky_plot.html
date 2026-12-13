@@ -1,0 +1,302 @@
+<!doctype html>
+<!--
+  PROTOTYPE: throwaway. Lives on branch prototype/sky-plot, never on main.
+  Map ticket "Prototype: Sky plot page" (#6).
+  Three LCD variants (320 x 170, drawn to scale x3) and three web variants of the
+  sky plot page, switchable with ?variant= and the floating bar (or the arrow keys).
+  Data is simulated; satellites drift slowly so you can watch it move.
+  Open it by double-clicking; no server.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PROTOTYPE sky plot</title>
+<style>
+:root{--bg:#666;--accent:#e1970c;--fg:#fff}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:Arial,sans-serif;margin:0;padding-bottom:80px}
+main{margin:16px}
+.tabs{display:flex;flex-wrap:wrap;gap:5px;border-bottom:2px solid var(--accent)}
+.tab{padding:12px 20px;background:#555;color:#fff;border:1px solid #888;font-size:1rem}
+.tab.active{background:var(--accent);border-color:var(--accent);font-weight:bold}
+.panel{border:1px solid #888;padding:15px}
+h2{margin:0 0 15px;font-size:1.5em}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:6px 10px;border-bottom:1px solid #888}
+th{background:#555;font-size:13px}
+.current{font-size:1.2rem;font-weight:bold;color:var(--accent)}
+.big{font-size:2.4rem;font-weight:bold}
+.muted{color:#ddd;font-size:13px}
+.grid{display:grid;gap:20px;grid-template-columns:minmax(0,3fr) minmax(260px,2fr);align-items:start}
+@media(max-width:850px){.grid{grid-template-columns:1fr}}
+svg.sky{width:100%;max-width:560px;display:block;margin:auto}
+.top8 tr.hi td{background:#7a5a20}
+.lcdwrap{display:flex;flex-direction:column;align-items:center;gap:10px}
+canvas.lcd{image-rendering:pixelated;border:6px solid #222;border-radius:6px;background:#080808;max-width:100%}
+.keys{display:flex;gap:6px}
+.keys button{width:234px;max-width:23vw;padding:10px;background:#333;color:#eee;border:1px solid #999;border-radius:4px;cursor:pointer}
+.opts{display:flex;flex-wrap:wrap;gap:16px;align-items:center;font-size:14px}
+.flash{height:1.2em;color:var(--accent);font-weight:bold}
+details{margin-top:14px;max-width:960px;width:100%}
+details table td,details table th{padding:2px 8px;font-size:12px}
+.note{max-width:960px;font-size:14px;background:#555;padding:8px 12px;border-left:4px solid var(--accent)}
+#switcher{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:10px;
+ background:#fff;color:#000;border-radius:999px;padding:6px 10px;box-shadow:0 4px 16px rgba(0,0,0,.5);font:bold 14px system-ui;z-index:9}
+#switcher button{border:0;background:#000;color:#fff;border-radius:999px;width:32px;height:32px;cursor:pointer;font-size:16px}
+#switcher span{min-width:280px;text-align:center}
+</style>
+</head>
+<body>
+<main id="root"></main>
+<div id="switcher"><button id="prev">&larr;</button><span id="vlabel"></span><button id="next">&rarr;</button></div>
+<script>
+"use strict";
+// ---------- simulated receiver ----------
+const CONST = {G:{n:'GPS',c:'#4caf50'},E:{n:'Galileo',c:'#42a5f5'},R:{n:'GLONASS',c:'#ef5350'},
+  C:{n:'BeiDou',c:'#ffd54f'},J:{n:'QZSS',c:'#ba68c8'},S:{n:'SBAS',c:'#bdbdbd'}};
+let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const sats = [];
+for (const [k, n] of [['G',10],['E',8],['R',6],['C',7],['S',2],['J',1]]) {
+  for (let i = 0; i < n; i++) {
+    const el = rnd() < 0.08 ? null : Math.round(rnd() * 88);   // null: no orbit data, can't plot
+    sats.push({c:k, id: k==='S'?120+Math.floor(rnd()*40):1+Math.floor(rnd()*36), el, az: Math.round(rnd()*359),
+      base: el===null ? 18 : 18 + el * 0.32 + rnd()*6, cno:0, used:false});
+  }
+}
+const pos = {lat:52.2053, lon:0.1218};
+let scenario = 'normal';
+function tick() {
+  for (const s of sats) {
+    if (s.el !== null) s.az = (s.az + 0.02 + 360) % 360;
+    s.cno = Math.max(0, Math.round(s.base + (rnd() - .5) * 3));
+    s.used = scenario === 'normal' && s.el !== null && s.el > 8 && s.cno > 27 && s.c !== 'S';
+  }
+}
+tick();
+function maidenhead(lat, lon) {
+  lon += 180; lat += 90;
+  const A = 'ABCDEFGHIJKLMNOPQR', a = 'abcdefghijklmnopqrstuvwx';
+  return A[Math.floor(lon/20)] + A[Math.floor(lat/10)] + Math.floor(lon%20/2) + Math.floor(lat%10)
+    + a[Math.floor(lon%2*12)] + a[Math.floor(lat%1*24)];
+}
+function fix() {
+  const tracked = scenario === 'norx' ? [] : sats;
+  const used = tracked.filter(s => s.used);
+  const t = new Date();
+  return { rx: scenario !== 'norx', type: used.length >= 4 ? '3D' : 'No fix', used: used.length, seen: tracked.length,
+    time: t.toISOString().substr(11, 8), date: t.toISOString().substr(0, 10),
+    loc: used.length >= 4 ? maidenhead(pos.lat, pos.lon) : '------', pdop: used.length >= 4 ? 1.4 : null };
+}
+const top8 = () => scenario === 'norx' ? [] : [...sats].sort((a, b) => b.cno - a.cno).slice(0, 8);
+const plotted = () => scenario === 'norx' ? [] : sats.filter(s => s.el !== null);
+const name = s => s.c + String(s.id).padStart(2, '0');
+
+// ---------- LCD drawing (logical 320 x 170) ----------
+const W = 320, H = 170, SC = 3, ORANGE = '#E1970C', BG = '#080808';
+const lcd = {legend:true, lastKey:0, autoHide:true, showIW:true, labels:false, view:'sky', flash:''};
+function font(px, bold) { return (bold ? 'bold ' : '') + px + 'px Montserrat, Arial, sans-serif'; }
+function txt(g, s, x, y, px, col, align, bold) {
+  g.font = font(px, bold); g.fillStyle = col; g.textAlign = align || 'left'; g.textBaseline = 'top'; g.fillText(s, x, y);
+}
+function sky(g, cx, cy, r, opts) {
+  g.strokeStyle = '#3a3a3a'; g.lineWidth = 1;
+  for (const e of [0, 30, 60]) { g.beginPath(); g.arc(cx, cy, r * (90 - e) / 90, 0, 7); g.stroke(); }
+  g.beginPath(); g.moveTo(cx - r, cy); g.lineTo(cx + r, cy); g.moveTo(cx, cy - r); g.lineTo(cx, cy + r); g.stroke();
+  txt(g, 'N', cx, cy - r + 1, 10, '#888', 'center');
+  const t8 = new Set(top8());
+  for (const s of plotted()) {
+    const rr = r * (90 - s.el) / 90, a = s.az * Math.PI / 180;
+    const x = cx + rr * Math.sin(a), y = cy - rr * Math.cos(a), col = CONST[s.c].c;
+    g.beginPath(); g.arc(x, y, opts.dot || 3, 0, 7);
+    if (s.used) { g.fillStyle = col; g.fill(); } else { g.strokeStyle = col; g.lineWidth = 1; g.stroke(); }
+    if (opts.labels === 'all' || (opts.labels === 'top8' && t8.has(s))) txt(g, name(s), x + 4, y - 4, 10, '#ccc');
+  }
+}
+function bars(g, x, y, w, rowH, list) {   // horizontal C/N0 bars
+  list.forEach((s, i) => {
+    const yy = y + i * rowH;
+    txt(g, name(s), x, yy, 10, CONST[s.c].c);
+    const bw = Math.round((w - 46) * Math.min(s.cno, 55) / 55);
+    g.fillStyle = s.used ? ORANGE : '#555'; g.fillRect(x + 26, yy + 1, bw, rowH - 3);
+    txt(g, String(s.cno), x + w, yy, 10, '#ddd', 'right');
+  });
+}
+function iconWindow(g) {
+  g.fillStyle = BG; g.fillRect(150, 0, 170, 20);
+  ['#888', '#888', '#4caf50', '#888', ORANGE].forEach((c, i) => { g.fillStyle = c; g.fillRect(304 - i * 18, 4, 12, 12); });
+  if (lcd.showIW) { g.strokeStyle = '#f0f'; g.setLineDash([2, 2]); g.strokeRect(150.5, .5, 169, 19); g.setLineDash([]); }
+}
+function legend(g, labels) {
+  if (!lcd.legend) return;
+  g.fillStyle = '#161616'; g.fillRect(0, 140, 320, 30); g.fillStyle = ORANGE; g.fillRect(0, 140, 320, 1);
+  labels.forEach((l, i) => {
+    if (i) { g.fillStyle = '#2A2A2A'; g.fillRect(80 * i, 141, 1, 29); }
+    if (l) txt(g, l, 80 * i + 40, 143, 14, ORANGE, 'center');
+  });
+}
+const LCD = {
+  A: { name: 'Plot left, C/N0 bars right', keys: () => ['Next', lcd.labels ? 'No IDs' : 'IDs', '', ''],
+    key(k) { if (k === 2) lcd.labels = !lcd.labels; },
+    draw(g, f) {
+      sky(g, 84, 85, 80, {labels: lcd.labels ? 'all' : 'none'});
+      txt(g, f.time, 174, 22, 16, '#fff', 'left', true); txt(g, 'UTC', 262, 26, 10, '#888');
+      txt(g, f.loc, 174, 40, 12, ORANGE, 'left', true); txt(g, f.type + ' ' + f.used + '/' + f.seen, 316, 41, 10, '#ccc', 'right');
+      bars(g, 174, 56, 142, 10, top8());
+    }},
+  B: { name: 'Two views: Sky / Signal (Soft Key 2)', keys: () => ['Next', lcd.view === 'sky' ? 'Signal' : 'Sky', '', ''],
+    key(k) { if (k === 2) lcd.view = lcd.view === 'sky' ? 'signal' : 'sky'; },
+    draw(g, f) {
+      if (lcd.view === 'sky') {
+        sky(g, 85, 85, 82, {labels: 'top8', dot: 3});
+        txt(g, f.time.substr(0, 5), 244, 28, 32, '#fff', 'center', true);
+        txt(g, ':' + f.time.substr(6) + ' UTC', 244, 62, 12, '#888', 'center');
+        txt(g, f.loc, 244, 82, 18, ORANGE, 'center', true);
+        txt(g, f.type + '  ' + f.used + ' used / ' + f.seen + ' seen', 244, 106, 10, '#ccc', 'center');
+        txt(g, f.pdop ? 'PDOP ' + f.pdop : '', 244, 120, 10, '#ccc', 'center');
+      } else {
+        txt(g, 'C/N0, top 8 (dB-Hz)', 4, 4, 12, '#fff', 'left', true);
+        const t = top8(); const bw = 30, gap = 9, x0 = 8, yb = 126, hmax = 96;
+        t.forEach((s, i) => {
+          const h = Math.round(hmax * Math.min(s.cno, 55) / 55), x = x0 + i * (bw + gap);
+          g.fillStyle = s.used ? ORANGE : '#555'; g.fillRect(x, yb - h, bw, h);
+          txt(g, String(s.cno), x + bw / 2, yb - h - 12, 10, '#fff', 'center');
+          txt(g, name(s), x + bw / 2, yb + 2, 10, CONST[s.c].c, 'center');
+        });
+      }
+    }},
+  C: { name: 'Cockpit: info left, plot centre, C/N0 list right', keys: () => ['Next', '', '', ''], key() {},
+    draw(g, f) {
+      txt(g, f.time, 4, 4, 16, '#fff', 'left', true); txt(g, 'UTC ' + f.date.substr(5), 4, 22, 10, '#888');
+      txt(g, f.loc, 4, 40, 14, ORANGE, 'left', true);
+      txt(g, f.type, 4, 62, 12, '#fff', 'left', true);
+      txt(g, f.used + ' used', 4, 78, 10, '#ccc'); txt(g, f.seen + ' seen', 4, 90, 10, '#ccc');
+      txt(g, f.pdop ? 'PDOP ' + f.pdop : '', 4, 102, 10, '#ccc');
+      sky(g, 158, 96, 72, {labels: 'none', dot: 2.5});
+      top8().forEach((s, i) => {
+        const y = 24 + i * 14; txt(g, name(s), 236, y, 10, CONST[s.c].c);
+        g.fillStyle = s.used ? ORANGE : '#555'; g.fillRect(262, y + 1, Math.round(36 * Math.min(s.cno, 55) / 55), 9);
+        txt(g, String(s.cno), 318, y, 10, '#ddd', 'right');
+      });
+    }},
+};
+function noRx(g) { txt(g, 'No GNSS Receiver', 75, 70, 16, ORANGE, 'center', true); }
+function drawLcd(cv, v) {
+  const g = cv.getContext('2d'); g.setTransform(SC, 0, 0, SC, 0, 0);
+  g.fillStyle = BG; g.fillRect(0, 0, W, H);
+  const f = fix(); LCD[v].draw(g, f); if (!f.rx) noRx(g);
+  iconWindow(g); legend(g, LCD[v].keys());
+}
+function press(v, k) {
+  lcd.lastKey = Date.now();
+  if (!lcd.legend) { lcd.legend = true; return; }      // first press after hiding only shows the legend
+  if (k === 1) { lcd.flash = 'Next → Azimuth History page'; setTimeout(() => lcd.flash = '', 1200); }
+  else LCD[v].key(k);
+}
+
+// ---------- web drawing ----------
+function svgSky(size, labels) {
+  const r = size / 2 - 24, c = size / 2; let s = `<svg class="sky" viewBox="0 0 ${size} ${size}">`;
+  s += `<circle cx="${c}" cy="${c}" r="${r + 18}" fill="#1e1e1e"/>`;
+  for (const e of [0, 30, 60]) s += `<circle cx="${c}" cy="${c}" r="${r * (90 - e) / 90}" fill="none" stroke="#555"/>`;
+  s += `<path d="M${c - r} ${c}H${c + r}M${c} ${c - r}V${c + r}" stroke="#555"/>`;
+  for (const [l, dx, dy] of [['N', 0, -r - 8], ['E', r + 9, 4], ['S', 0, r + 15], ['W', -r - 9, 4]])
+    s += `<text x="${c + dx}" y="${c + dy}" fill="#ccc" font-size="13" text-anchor="middle">${l}</text>`;
+  for (const e of [30, 60]) s += `<text x="${c + 3}" y="${c - r * (90 - e) / 90 - 3}" fill="#888" font-size="10">${e}°</text>`;
+  for (const sat of plotted()) {
+    const rr = r * (90 - sat.el) / 90, a = sat.az * Math.PI / 180, x = c + rr * Math.sin(a), y = c - rr * Math.cos(a), col = CONST[sat.c].c;
+    s += `<g><title>${CONST[sat.c].n} ${sat.id}: el ${sat.el}°, az ${Math.round(sat.az)}°, ${sat.cno} dB-Hz${sat.used ? ', used in fix' : ''}</title>`
+      + `<circle cx="${x}" cy="${y}" r="7" fill="${sat.used ? col : 'none'}" stroke="${col}" stroke-width="2"/>`
+      + (labels ? `<text x="${x + 10}" y="${y + 4}" fill="#eee" font-size="11">${name(sat)}</text>` : '') + `</g>`;
+  }
+  return s + '</svg>';
+}
+const keyHtml = () => '<p class="muted">' + Object.entries(CONST).map(([k, v]) => `<span style="color:${v.c}">●</span> ${v.n}`).join(' &nbsp; ')
+  + ' &nbsp; filled = used in fix, ring = tracked only</p>';
+function fixTable(f) {
+  return `<div class="big">${f.time} <span class="muted">UTC</span></div><div class="muted">${f.date}</div>
+  <table style="margin-top:10px"><tr><th>Locator</th><td class="current">${f.loc}</td></tr>
+  <tr><th>Fix</th><td>${f.type}</td></tr><tr><th>Satellites</th><td>${f.used} used / ${f.seen} tracked</td></tr>
+  <tr><th>PDOP</th><td>${f.pdop ?? '-'}</td></tr></table>`;
+}
+function barsHtml() {
+  return '<h3>C/N0, top 8</h3><table>' + top8().map(s => `<tr><td style="color:${CONST[s.c].c};width:48px">${name(s)}</td>
+   <td><div style="height:14px;width:${Math.min(s.cno, 55) / 55 * 100}%;background:${s.used ? 'var(--accent)' : '#999'}"></div></td>
+   <td style="width:70px">${s.cno} dB-Hz</td></tr>`).join('') + '</table>';
+}
+let webLcd = 'A';
+const WEB = {
+  A: { name: 'Dashboard: plot + fix card + C/N0 bars',
+    html: f => `<div class="grid"><div>${svgSky(560, false)}${keyHtml()}</div><div>${fixTable(f)}${barsHtml()}</div></div>` },
+  B: { name: 'Plot + table of every satellite',
+    html: f => { const t8 = new Set(top8());
+      return `<div class="grid"><div>${svgSky(480, true)}${keyHtml()}</div><div>${fixTable(f)}</div></div>
+      <h3>All tracked satellites <span class="muted">(top 8 by C/N0 highlighted)</span></h3>
+      <table class="top8"><tr><th>Constellation</th><th>ID</th><th>Elevation</th><th>Azimuth</th><th>C/N0</th><th>Used</th></tr>`
+      + [...sats].sort((a, b) => b.cno - a.cno).filter(() => f.rx).map(s => `<tr class="${t8.has(s) ? 'hi' : ''}"><td style="color:${CONST[s.c].c}">${CONST[s.c].n}</td><td>${s.id}</td>
+      <td>${s.el ?? '-'}°</td><td>${s.el === null ? '-' : Math.round(s.az) + '°'}</td><td>${s.cno}</td><td>${s.used ? 'yes' : ''}</td></tr>`).join('') + '</table>'; } },
+  C: { name: 'Mirror of the LCD page, scaled up',
+    html: () => `<p class="muted">LCD layout: <select id="wl">${Object.keys(LCD).map(k => `<option ${k === webLcd ? 'selected' : ''}>${k}</option>`).join('')}</select>
+      (Soft Keys not drawn; the page's own keys become buttons)</p><canvas class="lcd" id="wcv" width="${W * 3}" height="${H * 3}"></canvas>` },
+};
+
+// ---------- shell ----------
+const KEYS = ['lcd-A', 'lcd-B', 'lcd-C', 'web-A', 'web-B', 'web-C'];
+let variant = new URLSearchParams(location.search).get('variant'); if (!KEYS.includes(variant)) variant = 'lcd-A';
+const label = v => { const [k, l] = v.split('-'); return (k === 'lcd' ? 'LCD ' : 'Web ') + l + ' (' + (k === 'lcd' ? LCD : WEB)[l].name + ')'; };
+function setVariant(v) { variant = v; history.replaceState(null, '', '?variant=' + v); build(); }
+function cycle(d) { setVariant(KEYS[(KEYS.indexOf(variant) + d + KEYS.length) % KEYS.length]); }
+document.getElementById('prev').onclick = () => cycle(-1);
+document.getElementById('next').onclick = () => cycle(1);
+addEventListener('keydown', e => {
+  if (e.target.matches('input,textarea,select,[contenteditable]')) return;
+  if (e.key === 'ArrowLeft') cycle(-1); else if (e.key === 'ArrowRight') cycle(1);
+  else if (variant.startsWith('lcd') && '1234'.includes(e.key)) press(variant.slice(4), +e.key);
+});
+const scenarioSel = () => `<label>Scenario <select id="sc">${[['normal', 'Fix'], ['nofix', 'No fix'], ['norx', 'No GNSS Receiver']]
+  .map(([k, n]) => `<option value="${k}" ${k === scenario ? 'selected' : ''}>${n}</option>`).join('')}</select></label>`;
+function build() {
+  const root = document.getElementById('root'); const [kind, v] = variant.split('-');
+  document.getElementById('vlabel').textContent = label(variant);
+  if (kind === 'lcd') {
+    root.innerHTML = `<div class="lcdwrap"><div class="note">LCD ${v}: ${LCD[v].name}. 320 × 170 drawn at ×3. Magenta dashes: the Icon Window.
+      Keys 1–4 (or the buttons) are the Soft Keys; Soft Key 1 is always Next.</div>
+      <canvas class="lcd" id="cv" width="${W * SC}" height="${H * SC}"></canvas>
+      <div class="keys">${[1, 2, 3, 4].map(k => `<button data-k="${k}">Soft Key ${k}</button>`).join('')}</div>
+      <div class="flash" id="flash"></div>
+      <div class="opts"><label><input type="checkbox" id="ah" ${lcd.autoHide ? 'checked' : ''}> Legend hides after 5 s</label>
+      <label><input type="checkbox" id="iw" ${lcd.showIW ? 'checked' : ''}> Outline the Icon Window</label>${scenarioSel()}</div>
+      <details><summary>State: every satellite (sorted by C/N0)</summary><div id="state"></div></details></div>`;
+    root.querySelectorAll('.keys button').forEach(b => b.onclick = () => press(v, +b.dataset.k));
+    document.getElementById('ah').onchange = e => { lcd.autoHide = e.target.checked; lcd.legend = true; lcd.lastKey = Date.now(); };
+    document.getElementById('iw').onchange = e => lcd.showIW = e.target.checked;
+  } else {
+    root.innerHTML = `<nav class="tabs">${['Sky', 'Azimuth History', 'Receiver', 'Satellites', 'Clock', 'Counter', 'Settings']
+      .map((t, i) => `<span class="tab ${i ? '' : 'active'}">${t}</span>`).join('')}</nav>
+      <section class="panel"><div class="opts" style="margin-bottom:10px">${scenarioSel()}</div><div id="web"></div></section>`;
+  }
+  document.getElementById('sc').onchange = e => { scenario = e.target.value; tick(); };
+  lcd.lastKey = Date.now(); render();
+}
+function render() {
+  const [kind, v] = variant.split('-');
+  if (kind === 'lcd') {
+    if (lcd.autoHide && lcd.legend && Date.now() - lcd.lastKey > 5000) lcd.legend = false;
+    drawLcd(document.getElementById('cv'), v);
+    document.getElementById('flash').textContent = lcd.flash;
+    document.getElementById('state').innerHTML = '<table><tr><th>Sat</th><th>El</th><th>Az</th><th>C/N0</th><th>Used</th></tr>'
+      + [...sats].sort((a, b) => b.cno - a.cno).map(s => `<tr><td>${name(s)}</td><td>${s.el ?? 'no orbit'}</td><td>${Math.round(s.az)}</td><td>${s.cno}</td><td>${s.used}</td></tr>`).join('') + '</table>';
+  } else {
+    const box = document.getElementById('web'); box.innerHTML = WEB[v].html(fix());
+    if (v === 'C') {
+      document.getElementById('wl').onchange = e => { webLcd = e.target.value; };
+      const saved = lcd.legend; lcd.legend = false; drawLcd(document.getElementById('wcv'), webLcd); lcd.legend = saved;
+    }
+  }
+}
+setInterval(() => { tick(); if (!document.querySelector('select:focus')) render(); }, 1000);
+setInterval(() => { if (variant.startsWith('lcd')) render(); }, 100);
+build();
+</script>
+</body>
+</html>
