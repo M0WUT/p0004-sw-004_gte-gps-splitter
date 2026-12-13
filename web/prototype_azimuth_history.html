@@ -277,7 +277,7 @@ function sideStats(g, x, y) {
 const clearKey = () => lcd.armed > Date.now() ? 'Sure?' : 'Reset Stats';
 const LCD = {
   A: { name: 'Smooth polar plot, gradient fill', keys: () => ['Next', clearKey(), '', ''],
-    draw(g) { polar(g, 84, 85, 78); txt(g, 'Average', 2, 1, 10, '#888'); txt(g, 'C/N0', 2, 12, 10, '#888'); txt(g, 'dB-Hz', 2, 23, 10, '#888'); sideStats(g, 174, 24); }, centre: [84, 85] },
+    draw(g) { polar(g, 86, 85, 84); txt(g, 'C/N0', 1, 1, 10, '#888'); txt(g, 'dB-Hz', 1, 12, 10, '#888'); sideStats(g, 176, 24); }, centre: [86, 85] },
   A0: { name: 'Rose: wedge length = average C/N0 (round 1)', keys: () => ['Next', clearKey(), '', ''],
     draw(g) { rose(g, 84, 85, 78); sideStats(g, 174, 24); }, centre: [84, 85] },
   B: { name: 'Strip: azimuth along x, full width', keys: () => ['Next', clearKey(), '', ''],
