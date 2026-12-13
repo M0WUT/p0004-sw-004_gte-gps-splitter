@@ -28,6 +28,7 @@ th{background:#555;font-size:13px;font-weight:normal;color:#ddd}
 th.sort{cursor:pointer}th.sort:hover{color:#fff}
 td.num,th.num{text-align:right}
 tr.dim td{color:#aaa}
+tr.bad td{background:#5a2626}
 tr.sel td{background:#7a5a20}
 .muted{color:#ddd;font-size:13px}
 .big{font-size:2rem;font-weight:bold}
@@ -284,7 +285,7 @@ const WEB = {
       return `<div class="big">${s.used} <span class="muted">used of</span> ${s.tracked.length} <span class="muted">tracked</span></div>${chips(s)}
         <div class="scroll" style="margin-top:10px"><table><tr>${COLS.map(([k, h, , num]) =>
           `<th class="sort ${num ? 'num' : ''}" data-k="${k}">${h}${web.sort[0] === k ? (web.sort[1] > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('')}</tr>
-        ${list.map(x => `<tr class="${x.tracked ? '' : 'dim'}">${COLS.map(([k, , f, num]) => `<td class="${num ? 'num' : ''}">${f(x)}</td>`).join('')}</tr>`).join('')}
+        ${list.length ? '' : `<tr><td colspan="${COLS.length}" class="big" style="color:var(--accent)">No satellites tracked</td></tr>`}${list.map(x => `<tr class="${x.tracked ? '' : 'dim'} ${x.health === 2 ? 'bad' : ''}">${COLS.map(([k, , f, num]) => `<td class="${num ? 'num' : ''}">${f(x)}</td>`).join('')}</tr>`).join('')}
         </table></div>${keyNote}`; } },
   B: { name: 'Bar chart of every satellite + detail panel', html(s) {
       const list = [...s.tracked].filter(x => web.filter.has(x.c)).sort(byConst);
