@@ -58,7 +58,8 @@ const cfg = {
   secondaryOffset: 0, secondaryAutoBst: false,  // this Application's; default 0 and off
   secondarySize: 'big',                         // big: equal rows; small: a line under the Primary clock
   hour12: false,
-  blinkSeparators: false,                      // ':' on for the first half of each second, off for the second
+  blinkSeparators: false,
+  nixieScroll: true,                           // open: Config Parameter or always on?                      // ':' on for the first half of each second, off for the second
   font: 'seg7',                                 // default | seg7 | nixie
   col: {default: {primary: '#ffffff', secondary: '#6fe3ff'}, seg7: {primary: '#ff3b1f', secondary: '#39ff6a'}, nixie: '#ff7a1a'},
   ghost: true, slant: true,                     // Seven Segment only; Config Parameters, default true
@@ -73,6 +74,7 @@ function setWhen(w) {
   if (w === 'now') shift = 0;
   else if (w === 'summer') shift = Date.UTC(2026, 6, 15) + tod - now;
   else if (w === 'pm') shift = Date.UTC(2026, 6, 15, 21, 47) - now;
+  else if (w === 'minute') shift = Date.UTC(2026, 6, 15, 13, 59, 57) - now;   // 3 s before a new minute (and hour)
 }
 function lastSunday(y, m) { const d = new Date(Date.UTC(y, m + 1, 0)); return Date.UTC(y, m, d.getUTCDate() - d.getUTCDay(), 1); }
 function isBst(t) { const y = new Date(t).getUTCFullYear(); return t >= lastSunday(y, 2) && t < lastSunday(y, 9); }
@@ -190,27 +192,36 @@ function envelope(g, x, y, w, h) {
   g.beginPath(); g.rect(x, y, w, by + bh * .93 - y); g.clip(); envPath(g, x, y, w, h); g.clip();
 }
 function wire(g, d, gx, gy, gw, gh) { g.beginPath(); g.save(); g.translate(gx, gy); g.scale(gw, gh); WIRE[d](g); g.restore(); g.stroke(); }
+// Every minute, each tube runs through all ten cathodes, settling left to right (keeps unused cathodes from poisoning).
+const SCROLL_STEP = 50, SCROLL_SETTLE = 350, SCROLL_STAGGER = 120;
+function scrollDigit(ch, i) {
+  if (!cfg.nixieScroll || cfg.source === 'none') return ch;
+  const ms = (Date.now() + shift) % 60000, settle = SCROLL_SETTLE + i * SCROLL_STAGGER;
+  return ms < settle ? String((Math.floor(ms / SCROLL_STEP) + i * 3) % 10) : ch;
+}
 function drawNix(g, s, x, y, h, col) {
-  const n = NX[cfg.nixie], w = n.tw * h, lw = Math.max(0.5, h * 0.022), lit = cfg.source !== 'none'; let cx = x;
+  const n = NX[cfg.nixie], w = n.tw * h, lw = Math.max(0.5, h * 0.022), lit = cfg.source !== 'none'; let cx = x, ti = 0;
   g.save(); g.lineCap = 'round'; g.lineJoin = 'round';
   for (const ch of s) {
-    if (ch === ':') {   // two neon indicator bulbs (NE-2 / IN-3 style), lying across, glow between the electrodes
-      const on = lit && sepOn(), bw = NCW * h * .9, bh = h * .09, bx = cx + (NCW * h - bw) / 2;
+    if (ch === ':') {   // two neon indicator bulbs seen end-on: a round glass bulb, the glow a disc on the electrode
+      const on = lit && sepOn(), r = Math.min(NCW * h * .42, h * .075), bx = cx + NCW * h / 2;
       for (const fy of [0.37, 0.67]) {
-        const by2 = y + h * fy - bh / 2; g.save();
-        g.fillStyle = '#16120f'; g.strokeStyle = '#4a423b'; g.lineWidth = Math.max(0.4, h * .008);
-        g.beginPath(); g.roundRect(bx, by2, bw, bh, bh / 2); g.fill(); g.stroke();
-        // seal tip on the right end
-        g.beginPath(); g.moveTo(bx + bw, by2 + bh * .38); g.quadraticCurveTo(bx + bw + bh * .35, by2 + bh / 2, bx + bw, by2 + bh * .62); g.stroke();
-        // two electrodes, a small gap between them
-        const ex = bx + bw / 2, gap = bw * .1, el = bw * .26;
-        g.strokeStyle = on ? mix(col, .25) : 'rgba(160,140,120,0.35)'; g.lineWidth = Math.max(0.4, h * .01);
-        g.beginPath(); g.moveTo(ex - gap - el, by2 + bh / 2); g.lineTo(ex - gap, by2 + bh / 2); g.moveTo(ex + gap, by2 + bh / 2); g.lineTo(ex + gap + el, by2 + bh / 2); g.stroke();
-        if (on) {   // the glow sits on the electrodes, brightest at the gap
-          g.shadowColor = col; g.shadowBlur = h * .08; const rg = g.createRadialGradient(ex, by2 + bh / 2, 0, ex, by2 + bh / 2, bw * .42);
-          rg.addColorStop(0, mix(col, .5)); rg.addColorStop(.4, col); rg.addColorStop(1, 'rgba(0,0,0,0)');
-          g.fillStyle = rg; g.beginPath(); g.ellipse(ex, by2 + bh / 2, bw * .42, bh * .32, 0, 0, 7); g.fill();
+        const by2 = y + h * fy; g.save();
+        const gl = g.createRadialGradient(bx - r * .3, by2 - r * .3, r * .1, bx, by2, r);
+        gl.addColorStop(0, '#221c17'); gl.addColorStop(1, '#100d0b');
+        g.fillStyle = gl; g.strokeStyle = '#4a423b'; g.lineWidth = Math.max(0.4, h * .008);
+        g.beginPath(); g.arc(bx, by2, r, 0, 7); g.fill(); g.stroke();
+        if (on) {   // the glow covers the end of the electrode: brightest in the middle
+          g.shadowColor = col; g.shadowBlur = h * .09;
+          const rg = g.createRadialGradient(bx, by2, 0, bx, by2, r * .62);
+          rg.addColorStop(0, mix(col, .55)); rg.addColorStop(.55, col); rg.addColorStop(1, 'rgba(0,0,0,0)');
+          g.fillStyle = rg; g.beginPath(); g.arc(bx, by2, r * .62, 0, 7); g.fill();
+        } else {   // the bare electrode end
+          g.fillStyle = 'rgba(160,140,120,0.3)'; g.beginPath(); g.arc(bx, by2, r * .3, 0, 7); g.fill();
         }
+        g.shadowBlur = 0;   // glint on the glass
+        g.strokeStyle = 'rgba(255,255,255,0.12)'; g.lineWidth = Math.max(0.4, h * .008);
+        g.beginPath(); g.arc(bx, by2, r * .75, Math.PI * 1.1, Math.PI * 1.45); g.stroke();
         g.restore();
       }
       cx += (NCW + n.tg) * h; continue;
@@ -228,9 +239,10 @@ function drawNix(g, s, x, y, h, col) {
     const gh = h * (cfg.nixie === 'top' ? .5 : .56), gw = gh * .56, gx = cx + (w - gw) / 2, gy = y + (h - gh) / 2 + (cfg.nixie === 'tube' ? h * .05 : 0);
     g.lineWidth = lw; g.strokeStyle = 'rgba(150,130,110,0.13)';
     STACK.split('').forEach((d, i) => wire(g, d, gx + (i - 4.5) * gw * .012, gy, gw, gh));   // slight depth offset
-    if (lit && WIRE[ch]) {
-      g.shadowColor = col; g.strokeStyle = col; g.shadowBlur = h * 0.2; g.lineWidth = lw * 2.4; wire(g, ch, gx, gy, gw, gh); wire(g, ch, gx, gy, gw, gh);
-      g.shadowBlur = h * 0.05; g.strokeStyle = mix(col, 0.6); g.lineWidth = lw * 0.9; wire(g, ch, gx, gy, gw, gh);
+    const shown = scrollDigit(ch, ti++);
+    if (lit && WIRE[shown]) {
+      g.shadowColor = col; g.strokeStyle = col; g.shadowBlur = h * 0.2; g.lineWidth = lw * 2.4; wire(g, shown, gx, gy, gw, gh); wire(g, shown, gx, gy, gw, gh);
+      g.shadowBlur = h * 0.05; g.strokeStyle = mix(col, 0.6); g.lineWidth = lw * 0.9; wire(g, shown, gx, gy, gw, gh);
     }
     g.shadowBlur = 0;
     g.restore();
@@ -398,11 +410,11 @@ function knobsHtml() {
     <span>${sel('kpo', 'Primary clock UTC offset', cfg.primaryOffset, OFFS)} ${chk('kpa', 'Primary clock Auto-BST', cfg.primaryAutoBst)} <i class="muted">(GTE Core's, Linked)</i></span>
     <span>${sel('kso2', 'Secondary clock UTC offset', cfg.secondaryOffset, OFFS)} ${chk('ksa', 'Secondary clock Auto-BST', cfg.secondaryAutoBst)}</span>
     ${sel('ksz', 'Secondary clock size', cfg.secondarySize, [['big', 'Big'], ['small', 'Small']])}
-    ${sel('kh', 'Hours', cfg.hour12 ? 12 : 24, [[24, '24 h'], [12, '12 h']])} ${chk('kb', 'Blink separators', cfg.blinkSeparators)}
+    ${sel('kh', 'Hours', cfg.hour12 ? 12 : 24, [[24, '24 h'], [12, '12 h']])} ${chk('kb', 'Blink separators', cfg.blinkSeparators)} ${cfg.font === 'nixie' ? chk('kns', 'Nixie: scroll every minute', cfg.nixieScroll) : ''}
     ${sel('kf', 'Clock font', cfg.font, [['default', 'Default'], ['seg7', 'Seven Segment'], ['nixie', 'Nixie']])} ${c}
     ${cfg.font === 'seg7' ? chk('kg', 'Unlit segments', cfg.ghost) + ' ' + chk('ksl', 'Slanted', cfg.slant) : ''}</div>
    <div class="knobs opts"><b>Simulate:</b>
-    ${sel('kw', 'Time', cfg.when, [['now', 'now (December)'], ['summer', '15 July'], ['pm', '15 July, 21:47 UTC']])}
+    ${sel('kw', 'Time', cfg.when, [['now', 'now (December)'], ['summer', '15 July'], ['pm', '15 July, 21:47 UTC'], ['minute', '3 s before 14:00 UTC']])}
     ${sel('kso', 'GTE\'s clock source', cfg.source, [['gnss', 'GNSS'], ['ntp', 'NTP (no GNSS time)'], ['none', 'none yet']])}
     ${chk('kd', 'Date (open)', cfg.date)}</div>`;
 }
@@ -414,7 +426,7 @@ function wireKnobs() {
   // While Auto-BST is on, the offset can't be edited (Core refuses it)
   if (cfg.primaryAutoBst) document.getElementById('kpo').disabled = true;
   if (cfg.secondaryAutoBst) document.getElementById('kso2').disabled = true;
-  on('ksz', t => cfg.secondarySize = t.value); on('kb', t => cfg.blinkSeparators = t.checked); on('kh', t => cfg.hour12 = t.value === '12');
+  on('ksz', t => cfg.secondarySize = t.value); on('kb', t => cfg.blinkSeparators = t.checked); on('kns', t => cfg.nixieScroll = t.checked); on('kh', t => cfg.hour12 = t.value === '12');
   on('kf', t => cfg.font = t.value, true);
   on('kcn', t => cfg.col.nixie = t.value); on('kcp', t => cfg.col[cfg.font].primary = t.value); on('kcs', t => cfg.col[cfg.font].secondary = t.value);
   on('kg', t => cfg.ghost = t.checked); on('ksl', t => cfg.slant = t.checked);
@@ -457,9 +469,10 @@ setWhen(cfg.when);
 let lastSec = -1;
 setInterval(() => {
   const s = Math.floor((Date.now() + shift) / 500);
-  if (variant.startsWith('lcd')) render(); else if (s !== lastSec && !document.querySelector('select:focus')) render();
+  const scrolling = cfg.font === 'nixie' && cfg.nixieScroll && (Date.now() + shift) % 60000 < 1200;
+  if (variant.startsWith('lcd')) render(); else if ((s !== lastSec || scrolling) && !document.querySelector('select:focus')) render();
   lastSec = s;
-}, 100);
+}, 40);
 addEventListener('resize', () => render());
 build();
 </script>
