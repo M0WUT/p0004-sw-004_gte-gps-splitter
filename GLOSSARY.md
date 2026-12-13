@@ -32,6 +32,22 @@ _Avoid_: gate time (in seconds unrelated to PPS), window
 The Gate setting under which a channel lengthens its own Gate while successive readings agree, and drops back to one PPS period when its input changes.
 _Avoid_: autorange, auto gate time
 
+**Tracked satellite**:
+A satellite whose signal the **GNSS Receiver** is receiving, whether or not it is a **Used satellite**.
+_Avoid_: seen, visible, in view
+
+**Used satellite**:
+A **Tracked satellite** in the GNSS Receiver's current fix.
+_Avoid_: active, tracking (for in the fix)
+
+**C/N0**:
+The strength of a **Tracked satellite**'s signal as the **GNSS Receiver** reports it, in dB-Hz.
+_Avoid_: SNR, S/N, signal-to-noise
+
+**Sky Plot**:
+The chart of every **Tracked satellite** that has orbit data, placed by azimuth and elevation, North up.
+_Avoid_: polar plot, satellite map, skyview
+
 **Azimuth History**:
 The average signal strength of every satellite seen in each direction around the horizon, gathered since power-up or since the user last cleared it.
 _Avoid_: azimuth stats, signal map, all-time history

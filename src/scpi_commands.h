@@ -8,9 +8,12 @@
 // When the Application Service is written, each block moves above its
 // r->Register(...) call, as in GTE Core.
 //
-// Channel suffixes: 1 = input A (PA5), 2 = input B (PA4). The Gate commands are
-// aliases of the Application's Config Parameters (gateA, gateB, autoGateLimit),
-// with the same checks and EEPROM save as SYSTem:GTE:PARameter "APPL",...
+// Channel suffixes: 1 = input A (PA5), 2 = input B (PA4).
+//
+// Rule (wayfinder ticket "Prototype: Sky plot page", issue #6): every one of the
+// Application's Config Parameters has an alias under APPLication:, with the same
+// checks and EEPROM save as SYSTem:GTE:PARameter "APPL",... So far they are
+// gateA, gateB, autoGateLimit (Frequency Counter) and skyPlotIds (Display).
 #pragma once
 
 // ---------------------------------------------------------------- Frequency Counter
@@ -167,4 +170,27 @@
  * brief: Clear the Azimuth History.
  * details: The same as the reset-stats action on the page. *RST also clears it, along with the Frequency Counter's capture history (both Gates refill and Auto restarts at 1 s); *RST changes no Config Parameter.
  * group: GNSS
+ */
+
+// ---------------------------------------------------------------- Display
+
+/** @scpi
+ * command: APPLication:DISPlay:SKY:IDS
+ * form: set
+ * syntax: APPLication:DISPlay:SKY:IDS <state>|ON|OFF
+ * brief: Show or hide satellite ID labels on the LCD sky plot.
+ * details: An alias of the skyPlotIds Config Parameter, which Soft Key 2 on the sky plot page also toggles. It affects only the LCD; the web page always shows IDs as hover tooltips. DEF is OFF.
+ * param: state | boolean 0, 1, ON, OFF or DEF | 1 or ON labels every plotted satellite
+ * errors: -224
+ * group: Display
+ * example: APPL:DISP:SKY:IDS ON | Every plotted satellite gets its ID label, e.g. G14.
+ */
+
+/** @scpi
+ * command: APPLication:DISPlay:SKY:IDS
+ * form: query
+ * brief: Read whether the LCD sky plot labels satellite IDs.
+ * response: 1 if labels are shown, 0 if not
+ * group: Display
+ * example: APPL:DISP:SKY:IDS? | 0 | No ID labels (the default).
  */
