@@ -117,12 +117,15 @@ function sky(g, cx, cy, r, opts) {
     if (opts.labels === 'all' || (opts.labels === 'top8' && t8.has(s))) txt(g, name(s), x + 4, y - 4, 10, '#ccc');
   }
 }
+// Signal quality bands: red < 25, amber 25-34, green >= 35 dB-Hz.
+const quality = cno => cno >= 35 ? '#4caf50' : cno >= 25 ? '#ffb300' : '#e53935';
 function bars(g, x, y, w, rowH, list) {   // horizontal C/N0 bars
   list.forEach((s, i) => {
     const yy = y + i * rowH;
     txt(g, name(s), x, yy + (rowH - 10) / 2, 10, CONST[s.c].c);
     const bw = Math.round((w - 46) * Math.min(s.cno, 55) / 55);
-    g.fillStyle = s.used ? ORANGE : '#555'; g.fillRect(x + 26, yy + 1, bw, rowH - 3);
+    if (s.used) { g.fillStyle = quality(s.cno); g.fillRect(x + 26, yy + 1, bw, rowH - 3); }
+    else { g.strokeStyle = quality(s.cno); g.lineWidth = 1; g.strokeRect(x + 26.5, yy + 1.5, bw - 1, rowH - 4); }
     txt(g, String(s.cno), x + w, yy + (rowH - 10) / 2, 10, '#ddd', 'right');
   });
 }
@@ -150,7 +153,7 @@ const LCD = {
       sky(g, 84, 85, 80, {labels: lcd.labels ? 'all' : 'none'}); lcdKey(g);
       txt(g, f.time, 174, 22, 16, '#fff', 'left', true); txt(g, 'UTC', 262, 26, 10, '#888');
       txt(g, f.loc, 174, 40, 12, ORANGE, 'left', true); txt(g, f.type + ' ' + f.used + '/' + f.seen, 316, 41, 10, '#ccc', 'right');
-      txt(g, 'C/N0 (dB-Hz), top 8', 174, 56, 10, '#888');
+      txt(g, 'Satellite', 174, 56, 10, '#888'); txt(g, 'S/N (dB-Hz)', 318, 56, 10, '#888', 'right');
       bars(g, 174, 68, 144, 12.75, top8());
     }},
   B: { name: 'Two views: Sky / Signal (Soft Key 2)', keys: () => ['Next', lcd.view === 'sky' ? 'Signal' : 'Sky', '', ''],
@@ -234,9 +237,11 @@ function fixTable(f) {
   <tr><th>PDOP</th><td>${f.pdop ?? '-'}</td></tr></table>`;
 }
 function barsHtml() {
-  return '<h3>C/N0, top 8</h3><table>' + top8().map(s => `<tr><td style="color:${CONST[s.c].c};width:48px">${name(s)}</td>
-   <td><div style="height:14px;width:${Math.min(s.cno, 55) / 55 * 100}%;background:${s.used ? 'var(--accent)' : '#999'}"></div></td>
-   <td style="width:80px;white-space:nowrap">${s.cno} dB-Hz</td></tr>`).join('') + '</table>';
+  return '<h3>Top 8 signals</h3><table><tr><th>Satellite</th><th></th><th style="white-space:nowrap;text-align:right">S/N (dB-Hz)</th></tr>'
+   + top8().map(s => `<tr><td style="color:${CONST[s.c].c};width:70px">${name(s)}</td>
+   <td><div style="height:14px;width:${Math.min(s.cno, 55) / 55 * 100}%;border:2px solid ${quality(s.cno)};background:${s.used ? quality(s.cno) : 'transparent'}"></div></td>
+   <td style="width:100px;text-align:right">${s.cno}</td></tr>`).join('')
+   + '</table><p class="muted">Green \u2265 35, amber 25\u201334, red &lt; 25 dB-Hz. Filled = used in the fix, outline = tracked only.</p>';
 }
 let webLcd = 'A';
 const WEB = {
