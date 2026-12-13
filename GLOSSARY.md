@@ -1,0 +1,37 @@
+# GTE GPS Splitter
+
+The Instrument that splits a GNSS antenna feed in hardware and, through its firmware, shows what the GNSS Receiver sees and counts frequencies against PPS. Built on GTE Core, whose glossary (Instrument, Instrument Board, Application page, user IO connectors, ...) applies here unchanged.
+
+## Language
+
+**GNSS**:
+Satellite navigation in general, across every constellation the GNSS Receiver tracks. "GPS" means only the US constellation.
+_Avoid_: GPS (for anything but the US constellation)
+
+**GNSS Receiver**:
+The receiver module whose serial link and PPS reach the LCD Board through the user IO connectors.
+_Avoid_: GPS receiver, GPS module, GPS
+
+**PPS**:
+The GNSS Receiver's once-per-second timing pulse, aligned to the start of each second.
+_Avoid_: 1PPS, timepulse, tick
+
+**Splitter**:
+The hardware-only part of the Instrument that shares the antenna feed between outputs; the firmware neither sees nor controls it.
+_Avoid_: distribution amplifier
+
+**Frequency Counter**:
+The part of the Instrument that counts input edges between PPS edges to measure frequency.
+_Avoid_: counter (on its own), frequency meter
+
+**Gate**:
+The interval over which the Frequency Counter counts: a whole number of PPS periods.
+_Avoid_: gate time (in seconds unrelated to PPS), window
+
+**Azimuth History**:
+The average signal strength of every satellite seen in each direction around the horizon, gathered since power-up or since the user last cleared it.
+_Avoid_: azimuth stats, signal map, all-time history
+
+**Auto-BST**:
+The setting under which the displayed local time follows UK rules, GMT in winter and BST in summer, instead of a fixed offset from UTC.
+_Avoid_: DST, daylight saving, auto timezone
