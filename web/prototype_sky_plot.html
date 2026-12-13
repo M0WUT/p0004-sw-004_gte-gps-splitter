@@ -53,10 +53,10 @@ details table td,details table th{padding:2px 8px;font-size:12px}
 <script>
 "use strict";
 // ---------- simulated receiver ----------
-// M0WUT default channel colours (p0004-sw-001 include/colours.h), first six in order:
-// default foreground, then LVGL palette main LIGHT_GREEN, LIGHT_BLUE, PINK, YELLOW, PURPLE.
-const CONST = {G:{n:'GPS',c:'#e1970c'},E:{n:'Galileo',c:'#8bc34a'},R:{n:'GLONASS',c:'#03a9f4'},
-  C:{n:'BeiDou',c:'#e91e63'},J:{n:'QZSS',c:'#ffeb3b'},S:{n:'SBAS',c:'#9c27b0'}};
+// M0WUT default channel colours (p0004-sw-001 include/colours.h), skipping the orange
+// foreground: LVGL palette main LIGHT_GREEN, LIGHT_BLUE, PINK, YELLOW, PURPLE, BROWN.
+const CONST = {G:{n:'GPS',c:'#8bc34a'},E:{n:'Galileo',c:'#03a9f4'},R:{n:'GLONASS',c:'#e91e63'},
+  C:{n:'BeiDou',c:'#ffeb3b'},J:{n:'QZSS',c:'#9c27b0'},S:{n:'SBAS',c:'#795548'}};
 let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 const sats = [];
 for (const [k, n] of [['G',10],['E',8],['R',6],['C',7],['S',2],['J',1]]) {
