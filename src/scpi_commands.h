@@ -398,11 +398,11 @@
  * form: set
  * syntax: APPLication:DISPlay:CLOCk:PRIMary:COLour <colour>|DEF
  * brief: Set the colour of the Primary clock in the Default and Seven Segment fonts.
- * details: An alias of the primaryClockColour Config Parameter. Nixie uses the Glow colour instead. When only one clock is shown because both give the same time, it takes the Primary colour. DEF is "#FFFFFF".
+ * details: An alias of the primaryClockColour Config Parameter. Nixie uses the Glow colour instead. When only one clock is shown because both give the same time, it takes the Primary colour. DEF is "#FF3B1F".
  * param: colour | string "#RRGGBB" or DEF | Colour as hex RGB
  * errors: -224
  * group: Clock
- * example: APPL:DISP:CLOC:PRIM:COL "#FF3B1F" | The Primary clock is red.
+ * example: APPL:DISP:CLOC:PRIM:COL "#FFFFFF" | The Primary clock is white.
  */
 
 /** @scpi
@@ -411,7 +411,7 @@
  * brief: Read the colour of the Primary clock.
  * response: String "#RRGGBB"
  * group: Clock
- * example: APPL:DISP:CLOC:PRIM:COL? | "#FFFFFF" | The default colour.
+ * example: APPL:DISP:CLOC:PRIM:COL? | "#FF3B1F" | The default red.
  */
 
 /** @scpi
@@ -419,11 +419,11 @@
  * form: set
  * syntax: APPLication:DISPlay:CLOCk:SECondary:COLour <colour>|DEF
  * brief: Set the colour of the Secondary clock in the Default and Seven Segment fonts.
- * details: An alias of the secondaryClockColour Config Parameter. Nixie uses the Glow colour instead. When only one clock is shown because both give the same time, it takes the Primary colour. DEF is "#6FE3FF".
+ * details: An alias of the secondaryClockColour Config Parameter. Nixie uses the Glow colour instead. When only one clock is shown because both give the same time, it takes the Primary colour. DEF is "#39FF6A".
  * param: colour | string "#RRGGBB" or DEF | Colour as hex RGB
  * errors: -224
  * group: Clock
- * example: APPL:DISP:CLOC:SEC:COL "#39FF6A" | The Secondary clock is green.
+ * example: APPL:DISP:CLOC:SEC:COL "#FFFFFF" | The Secondary clock is white.
  */
 
 /** @scpi
@@ -432,7 +432,7 @@
  * brief: Read the colour of the Secondary clock.
  * response: String "#RRGGBB"
  * group: Clock
- * example: APPL:DISP:CLOC:SEC:COL? | "#6FE3FF" | The default colour.
+ * example: APPL:DISP:CLOC:SEC:COL? | "#39FF6A" | The default green.
  */
 
 /** @scpi
