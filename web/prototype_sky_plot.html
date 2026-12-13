@@ -104,11 +104,13 @@ function txt(g, s, x, y, px, col, align, bold) {
 function sky(g, cx, cy, r, opts) {
   g.strokeStyle = '#3a3a3a'; g.lineWidth = 1;
   for (const e of [0, 30, 60]) { g.beginPath(); g.arc(cx, cy, r * (90 - e) / 90, 0, 7); g.stroke(); }
-  g.beginPath(); g.moveTo(cx - r, cy); g.lineTo(cx + r, cy); g.moveTo(cx, cy - r); g.lineTo(cx, cy + r); g.stroke();
-  txt(g, 'N', cx + 4, cy - r + 1, 10, '#aaa');
-  txt(g, 'S', cx + 4, cy + r - 11, 10, '#aaa');
-  txt(g, 'E', cx + r - 7, cy + 2, 10, '#aaa');
-  txt(g, 'W', cx - r + 2, cy + 2, 10, '#aaa');
+  // Dividers every 45 degrees, stopping short of the N/E/S/W labels, which are centred at one distance inside the horizon.
+  g.beginPath();
+  for (let az = 0; az < 180; az += 45) { const L = r - 14, dx = L * Math.sin(az * Math.PI / 180), dy = L * Math.cos(az * Math.PI / 180);
+    g.moveTo(cx - dx, cy + dy); g.lineTo(cx + dx, cy - dy); }
+  g.stroke();
+  g.font = '10px Montserrat, Arial, sans-serif'; g.fillStyle = '#aaa'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  for (const [l, ux, uy] of [['N', 0, -1], ['E', 1, 0], ['S', 0, 1], ['W', -1, 0]]) g.fillText(l, cx + ux * (r - 7), cy + uy * (r - 7));
   for (const e of [30, 60]) txt(g, e + '\u00b0', cx - 2, cy - r * (90 - e) / 90 + 1, 10, '#777', 'right');
   const t8 = new Set(top8());
   for (const s of plotted()) {
@@ -218,9 +220,10 @@ function svgSky(size, labels) {
   const r = size / 2 - 24, c = size / 2; let s = `<svg class="sky" viewBox="0 0 ${size} ${size}">`;
   s += `<circle cx="${c}" cy="${c}" r="${r + 18}" fill="#1e1e1e"/>`;
   for (const e of [0, 30, 60]) s += `<circle cx="${c}" cy="${c}" r="${r * (90 - e) / 90}" fill="none" stroke="#555"/>`;
-  s += `<path d="M${c - r} ${c}H${c + r}M${c} ${c - r}V${c + r}" stroke="#555"/>`;
-  for (const [l, dx, dy] of [['N', 0, -r - 8], ['E', r + 9, 4], ['S', 0, r + 15], ['W', -r - 9, 4]])
-    s += `<text x="${c + dx}" y="${c + dy}" fill="#ccc" font-size="13" text-anchor="middle">${l}</text>`;
+  for (let az = 0; az < 180; az += 45) { const dx = r * Math.sin(az * Math.PI / 180), dy = r * Math.cos(az * Math.PI / 180);
+    s += `<path d="M${c - dx} ${c + dy}L${c + dx} ${c - dy}" stroke="#555"/>`; }   // dividers every 45 degrees
+  for (const [l, ux, uy] of [['N', 0, -1], ['E', 1, 0], ['S', 0, 1], ['W', -1, 0]])   // centred, all at one distance
+    s += `<text x="${c + ux * (r + 10)}" y="${c + uy * (r + 10)}" fill="#ccc" font-size="13" text-anchor="middle" dominant-baseline="central">${l}</text>`;
   for (const e of [30, 60]) s += `<text x="${c + 3}" y="${c - r * (90 - e) / 90 - 3}" fill="#888" font-size="10">${e}°</text>`;
   for (const sat of plotted()) {
     const rr = r * (90 - sat.el) / 90, a = sat.az * Math.PI / 180, x = c + rr * Math.sin(a), y = c - rr * Math.cos(a), col = CONST[sat.c].c;
