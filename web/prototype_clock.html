@@ -222,17 +222,20 @@ function drawTime(g, s, x, y, h, kind) {
 }
 // HH:MM large, :SS small and bottom-aligned; AM/PM sits above the seconds in 12 h.
 const SS = 0.42, APW = 0.3;
-function apTube(g, ap, x, y, h) {   // AM/PM as glowing text after the last tube, no tube of its own
+// AM/PM as glowing text in the Glow colour, no tube of its own. Centred on (x, y), sized px.
+function apGlow(g, ap, x, y, px, align) {
   if (!ap) return; const col = cfg.col.nixie; g.save();
-  g.font = `bold ${(h * .17).toFixed(2)}px Arial, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.shadowColor = col; g.shadowBlur = h * .12; g.fillStyle = col; g.fillText(ap, x + APW * h / 2, y + h * .55);
-  g.shadowBlur = h * .03; g.fillStyle = mix(col, .45); g.fillText(ap, x + APW * h / 2, y + h * .55);
+  g.font = `bold ${px.toFixed(2)}px Arial, sans-serif`; g.textAlign = align || 'center'; g.textBaseline = 'middle';
+  g.shadowColor = col; g.shadowBlur = px * .7; g.fillStyle = col; g.fillText(ap, x, y);
+  g.shadowBlur = px * .2; g.fillStyle = mix(col, .45); g.fillText(ap, x, y);
   g.restore();
 }
-function bigMinutes(g, c, x, y, h) {
-  if (cfg.font === 'nixie') {   // every digit in the same size of tube
-    drawTime(g, c.hms, x, y, h, c.kind);
-    if (cfg.hour12) apTube(g, c.ampm, x + mNix(c.hms, h) + NX[cfg.nixie].tg * h, y, h);
+const apPx = h => Math.max(9, h * .17);
+function bigMinutes(g, c, x, y, h, ap) {
+  if (cfg.font === 'nixie') {   // every digit in the same size of tube, whatever the 12/24 h setting
+    drawTime(g, c.hms, x, y, h, c.kind); const w = mNix(c.hms, h);
+    if (ap === 'right') apGlow(g, c.ampm, x + w + 3, y + h * .55, apPx(h), 'left');
+    else if (ap === 'below') apGlow(g, c.ampm, x + w, y + h + apPx(h) * .9, apPx(h), 'right');
     return;
   }
   const w = measure(c.hms.slice(0, 5), h); drawTime(g, c.hms.slice(0, 5), x, y, h, c.kind);
@@ -240,7 +243,7 @@ function bigMinutes(g, c, x, y, h) {
   if (c.ampm) { const fs = Math.max(8, hs * 0.5); g.font = `bold ${fs}px Montserrat, Arial, sans-serif`; g.fillStyle = cfg.font === 'nixie' ? mix(cfg.col.nixie, .3) : colFor(c.kind);
     g.textAlign = 'center'; g.textBaseline = 'top'; g.fillText(c.ampm, sx + measure('88', hs) / 2, y + h - hs - fs * 1.25); }
 }
-const bigMinW = h => cfg.font === 'nixie' ? mNix('88:88:88', h) + (cfg.hour12 ? (NX[cfg.nixie].tg + APW) * h : 0)
+const bigMinW = h => cfg.font === 'nixie' ? mNix('88:88:88', h)
   : measure('88:88', h) + SP * h + measure('88', h * SS);
 
 // ---------- LCD drawing (logical 320 x 170) ----------
@@ -266,23 +269,28 @@ function drawClockPage(g) {
   if (!s) {   // one clock: label in the corner, as large as fits
     corner(g, p.label, p.date);
     const room = BOTTOM - 22, h = Math.floor(Math.min(room - 4, 316 / bigMinW(1))), w = bigMinW(h);
-    bigMinutes(g, p, (320 - w) / 2, 22 + (room - h) / 2, h); return;
+    bigMinutes(g, p, (320 - w) / 2, 22 + (room - h) / 2, h, 'below'); return;
   }
   if (cfg.secondarySize === 'big') {   // equal rows, label column
     corner(g, '', p.date);
     const top = 22, rh = (BOTTOM - top) / 2;
     cs.forEach((c, i) => {
       const y0 = top + i * rh, h = Math.floor(Math.min(rh - 6, 276 / bigMinW(1))), w = bigMinW(h);
-      txt(g, c.label, 2, y0 + rh / 2 - 7, c.label.length > 4 ? 10 : 13, '#fff', 'left', true);
-      bigMinutes(g, c, 318 - w, y0 + (rh - h) / 2, h);
+      // Label column: "UTC+5:30" splits over two lines so it never reaches the tubes; Nixie AM/PM goes under it,
+      // so the tubes keep their size in 12 h.
+      const lines = c.label.length > 3 && c.label.startsWith('UTC') ? ['UTC', c.label.slice(3)] : [c.label];
+      const nx12 = cfg.font === 'nixie' && c.ampm, n = lines.length + (nx12 ? 1 : 0), ly = y0 + rh / 2 - n * 16 / 2;
+      lines.forEach((l, j) => txt(g, l, 2, ly + j * 16, 13, '#fff', 'left', true));
+      if (nx12) apGlow(g, c.ampm, 3, ly + lines.length * 16 + 7, 12, 'left');
+      bigMinutes(g, c, 318 - w, y0 + (rh - h) / 2, h, 'none');
     });
   } else {   // Primary large, Secondary on a line below
     corner(g, p.label, p.date);
     const room = BOTTOM - 22 - 30, h = Math.floor(Math.min(room - 4, 316 / bigMinW(1))), w = bigMinW(h);
-    bigMinutes(g, p, (320 - w) / 2, 22 + (room - h) / 2, h);
-    const sh = 22, sw = bigMinW(sh), y = BOTTOM - sh - 3;
+    bigMinutes(g, p, (320 - w) / 2, 22 + (room - h) / 2, h, 'below');
+    const sh = 22, sw = bigMinW(sh) + (cfg.font === 'nixie' && s.ampm ? 22 : 0), y = BOTTOM - sh - 3;
     g.font = 'bold 12px Arial'; const lw = g.measureText(s.label).width, x0 = (320 - sw - lw - 8) / 2;
-    txt(g, s.label, x0, y + sh - 12, 12, '#ccc', 'left', true); bigMinutes(g, s, x0 + lw + 8, y, sh);
+    txt(g, s.label, x0, y + sh - 12, 12, '#ccc', 'left', true); bigMinutes(g, s, x0 + lw + 8, y, sh, 'right');
   }
 }
 function iconWindow(g) {
@@ -312,9 +320,9 @@ function press(key) {
 // ---------- web: cards side by side ----------
 function webClock(cv, c, maxH) {
   const dpr = devicePixelRatio || 1, cssW = cv.clientWidth || cv.parentElement.clientWidth;
-  const h = Math.min(maxH, (cssW - 4) / bigMinW(1));
-  cv.width = Math.round(cssW * dpr); cv.height = Math.round((h + 4) * dpr); cv.style.height = (h + 4) + 'px';
-  const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); bigMinutes(g, c, 2, 2, h);
+  const h = Math.min(maxH, (cssW - 4) / bigMinW(1)), extra = cfg.font === 'nixie' && cfg.hour12 ? apPx(h) * 1.8 : 0;
+  cv.width = Math.round(cssW * dpr); cv.height = Math.round((h + 4 + extra) * dpr); cv.style.height = (h + 4 + extra) + 'px';
+  const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); bigMinutes(g, c, 2, 2, h, 'below');
 }
 const badge = () => `<span class="badge" style="background:${srcCol()};color:#000">${cfg.source === 'gnss' ? '<i class="fa-solid fa-satellite"></i> ' : ''}${srcText()}</span>`;
 function webHtml() {
