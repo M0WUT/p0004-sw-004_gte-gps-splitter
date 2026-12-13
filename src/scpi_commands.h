@@ -158,17 +158,17 @@
  * command: APPLication:GNSS:AZIMuth:DATA
  * form: query
  * brief: Read the Azimuth History.
- * details: The bin layout is fixed by the Azimuth History page prototype, and this block will be updated to match.
- * response: The average C/N0 in dB-Hz of each azimuth bin, comma-separated, starting at north and going clockwise; 9.91E37 for a bin with no data
+ * details: 36 bins of 10 degrees each, the first covering 0 to 10 degrees (north to just east of north) and the rest following clockwise. Each bin holds the mean of every per-second C/N0 sample from a Tracked satellite below 45 degrees elevation whose azimuth falls in it, SBAS included, since power-up or the last reset. Gathering continues without a fix and pauses with no GNSS Receiver.
+ * response: 36 comma-separated values, the average C/N0 in dB-Hz of each bin, or 9.91E37 for a bin with no data
  * group: GNSS
- * example: APPL:GNSS:AZIM:DATA? | 38.5,40.1,9.91E37,35.0 | Four bins, one with nothing seen yet.
+ * example: APPL:GNSS:AZIM:DATA? | 38.5,40.1,9.91E37,35.0,... | The first four of 36 bins: 0 to 10 degrees averages 38.5 dB-Hz, and 20 to 30 degrees has seen nothing yet.
  */
 
 /** @scpi
- * command: APPLication:GNSS:AZIMuth:CLEar
+ * command: APPLication:GNSS:AZIMuth:RESet
  * form: event
- * brief: Clear the Azimuth History.
- * details: The same as the reset-stats action on the page. *RST also clears it, along with the Frequency Counter's capture history (both Gates refill and Auto restarts at 1 s); *RST changes no Config Parameter.
+ * brief: Reset the Azimuth History.
+ * details: Empties every bin; the same as Reset Stats on the Azimuth History page, which resets only the Azimuth History. *RST also resets it, along with the Frequency Counter's capture history (both Gates refill and Auto restarts at 1 s); *RST changes no Config Parameter.
  * group: GNSS
  */
 

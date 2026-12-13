@@ -49,8 +49,8 @@ The chart of every **Tracked satellite** that has orbit data, placed by azimuth 
 _Avoid_: polar plot, satellite map, skyview
 
 **Azimuth History**:
-The average signal strength of every satellite seen in each direction around the horizon, gathered since power-up or since the user last cleared it.
-_Avoid_: azimuth stats, signal map, all-time history
+The average **C/N0** of the **Tracked satellites** low in the sky in each direction around the horizon, gathered since power-up or since the user last reset it.
+_Avoid_: azimuth stats, signal map, all-time history; clear (for resetting it)
 
 **Auto-BST**:
 The setting under which the displayed local time follows UK rules, GMT in winter and BST in summer, instead of a fixed offset from UTC.
