@@ -153,7 +153,7 @@ const LCD = {
       sky(g, 84, 85, 80, {labels: lcd.labels ? 'all' : 'none'}); lcdKey(g);
       txt(g, f.time, 174, 22, 16, '#fff', 'left', true); txt(g, 'UTC', 262, 26, 10, '#888');
       txt(g, f.loc, 174, 40, 12, ORANGE, 'left', true); txt(g, f.type + ' ' + f.used + '/' + f.seen, 316, 41, 10, '#ccc', 'right');
-      txt(g, 'Satellite', 174, 56, 10, '#888'); txt(g, 'S/N (dB-Hz)', 318, 56, 10, '#888', 'right');
+      txt(g, 'Satellite', 174, 56, 10, '#888'); txt(g, 'C/N0 (dB-Hz)', 318, 56, 10, '#888', 'right');
       bars(g, 174, 68, 144, 12.75, top8());
     }},
   B: { name: 'Two views: Sky / Signal (Soft Key 2)', keys: () => ['Next', lcd.view === 'sky' ? 'Signal' : 'Sky', '', ''],
@@ -237,7 +237,7 @@ function fixTable(f) {
   <tr><th>PDOP</th><td>${f.pdop ?? '-'}</td></tr></table>`;
 }
 function barsHtml() {
-  return '<h3>Top 8 signals</h3><table><tr><th>Satellite</th><th></th><th style="white-space:nowrap;text-align:right">S/N (dB-Hz)</th></tr>'
+  return '<h3>Top 8 signals</h3><table><tr><th>Satellite</th><th></th><th style="white-space:nowrap;text-align:right">C/N0 (dB-Hz)</th></tr>'
    + top8().map(s => `<tr><td style="color:${CONST[s.c].c};width:70px">${name(s)}</td>
    <td><div style="height:14px;width:${Math.min(s.cno, 55) / 55 * 100}%;border:2px solid ${quality(s.cno)};background:${s.used ? quality(s.cno) : 'transparent'}"></div></td>
    <td style="width:100px;text-align:right">${s.cno}</td></tr>`).join('')
