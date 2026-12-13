@@ -25,8 +25,12 @@ The part of the Instrument that counts input edges between PPS edges to measure 
 _Avoid_: counter (on its own), frequency meter
 
 **Gate**:
-The interval over which the Frequency Counter counts: a whole number of PPS periods.
+The interval over which one channel of the Frequency Counter counts: a whole number of PPS periods. Each channel has its own.
 _Avoid_: gate time (in seconds unrelated to PPS), window
+
+**Auto Gate**:
+The Gate setting under which a channel lengthens its own Gate while successive readings agree, and drops back to one PPS period when its input changes.
+_Avoid_: autorange, auto gate time
 
 **Azimuth History**:
 The average signal strength of every satellite seen in each direction around the horizon, gathered since power-up or since the user last cleared it.
