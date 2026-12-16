@@ -67,9 +67,9 @@ details pre{background:#333;padding:8px;font-size:12px;overflow:auto}
 <script>
 "use strict";
 // ---------- simulated receiver ----------
-// Constellations take GTE Core's Channel Colours 2-7 in this order (as on the sky plot prototype).
-const CONST = {G:{n:'GPS',s:'GPS',c:GTE.channelColour(2)},E:{n:'Galileo',s:'GAL',c:GTE.channelColour(3)},R:{n:'GLONASS',s:'GLO',c:GTE.channelColour(4)},
-  C:{n:'BeiDou',s:'BDS',c:GTE.channelColour(5)},J:{n:'QZSS',s:'QZS',c:GTE.channelColour(6)},S:{n:'SBAS',s:'SBAS',c:GTE.channelColour(7)}};
+// Constellations take GTE Core's Channel Colours 1-6 in this order (as on the sky plot prototype).
+const CONST = {G:{n:'GPS',s:'GPS',c:GTE.channelColour(1)},E:{n:'Galileo',s:'GAL',c:GTE.channelColour(2)},R:{n:'GLONASS',s:'GLO',c:GTE.channelColour(3)},
+  C:{n:'BeiDou',s:'BDS',c:GTE.channelColour(4)},J:{n:'QZSS',s:'QZS',c:GTE.channelColour(5)},S:{n:'SBAS',s:'SBAS',c:GTE.channelColour(6)}};
 const OK = '#4caf50', WARN = '#ffb300', BAD = '#e53935', OFF = '#888';
 let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 const jit = (v, a) => v + (rnd() - .5) * a;

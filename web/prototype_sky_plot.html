@@ -56,9 +56,9 @@ details table td,details table th{padding:2px 8px;font-size:12px}
 <script>
 "use strict";
 // ---------- simulated receiver ----------
-// Constellations take GTE Core's Channel Colours 2-7 in this order (Channel 1, the accent, skipped).
-const CONST = {G:{n:'GPS',c:GTE.channelColour(2)},E:{n:'Galileo',c:GTE.channelColour(3)},R:{n:'GLONASS',c:GTE.channelColour(4)},
-  C:{n:'BeiDou',c:GTE.channelColour(5)},J:{n:'QZSS',c:GTE.channelColour(6)},S:{n:'SBAS',c:GTE.channelColour(7)}};
+// Constellations take GTE Core's Channel Colours 1-6 in this order, starting from Channel 1.
+const CONST = {G:{n:'GPS',c:GTE.channelColour(1)},E:{n:'Galileo',c:GTE.channelColour(2)},R:{n:'GLONASS',c:GTE.channelColour(3)},
+  C:{n:'BeiDou',c:GTE.channelColour(4)},J:{n:'QZSS',c:GTE.channelColour(5)},S:{n:'SBAS',c:GTE.channelColour(6)}};
 let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 const sats = [];
 for (const [k, n] of [['G',10],['E',8],['R',6],['C',7],['S',2],['J',1]]) {
