@@ -13,7 +13,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>PROTOTYPE satellite breakdown</title>
 <style>
-:root{--bg:#666;--accent:#e1970c;--fg:#fff}
+:root{--bg:#666;--accent:var(--gte-channel-1);--fg:#fff}
 *{box-sizing:border-box}
 body{background:var(--bg);color:var(--fg);font-family:Arial,sans-serif;margin:0;padding-bottom:80px}
 main{margin:16px}
@@ -58,6 +58,9 @@ details pre{background:#333;padding:8px;font-size:12px;overflow:auto;max-height:
 #switcher button{border:0;background:#000;color:#fff;border-radius:999px;width:32px;height:32px;cursor:pointer;font-size:16px}
 #switcher span{min-width:340px;text-align:center}
 </style>
+<!-- Channel Colours come from GTE Core's /gte.js (GTE.channelColour(n)), never copied here.
+     PROTOTYPE: loaded from the sibling GTE Core checkout; on the Instrument it is /gte.js. -->
+<script src="../../p0004-sw-002_claude-firmware/web/gte.js"></script>
 </head>
 <body>
 <main id="root"></main>
@@ -65,9 +68,9 @@ details pre{background:#333;padding:8px;font-size:12px;overflow:auto;max-height:
 <script>
 "use strict";
 // ---------- simulated receiver: one NAV-SAT entry per satellite, NAV-SIG detail merged in ----------
-const CONST = {G:{n:'GPS',s:'GPS',c:'#8bc34a',sig:'L1 C/A'},E:{n:'Galileo',s:'GAL',c:'#03a9f4',sig:'E1 C'},
-  R:{n:'GLONASS',s:'GLO',c:'#e91e63',sig:'L1 OF'},C:{n:'BeiDou',s:'BDS',c:'#ffeb3b',sig:'B1 C'},
-  J:{n:'QZSS',s:'QZSS',c:'#9c27b0',sig:'L1 C/A'},S:{n:'SBAS',s:'SBAS',c:'#795548',sig:'L1 C/A'}};
+const CONST = {G:{n:'GPS',s:'GPS',c:GTE.channelColour(2),sig:'L1 C/A'},E:{n:'Galileo',s:'GAL',c:GTE.channelColour(3),sig:'E1 C'},
+  R:{n:'GLONASS',s:'GLO',c:GTE.channelColour(4),sig:'L1 OF'},C:{n:'BeiDou',s:'BDS',c:GTE.channelColour(5),sig:'B1 C'},
+  J:{n:'QZSS',s:'QZSS',c:GTE.channelColour(6),sig:'L1 C/A'},S:{n:'SBAS',s:'SBAS',c:GTE.channelColour(7),sig:'L1 C/A'}};
 const ORDER = 'GERCJS';
 const OK = '#4caf50', WARN = '#ffb300', BAD = '#e53935';
 const band = cno => cno >= 35 ? OK : cno >= 25 ? WARN : BAD;   // same bands as the Sky Plot's top-8 bars
@@ -120,7 +123,7 @@ const byConst = (a, b) => ORDER.indexOf(a.c) - ORDER.indexOf(b.c) || a.id - b.id
 const byCno = (a, b) => b.cno - a.cno || byConst(a, b);
 
 // ---------- LCD drawing (logical 320 x 170) ----------
-const W = 320, H = 170, SC = 3, ORANGE = '#E1970C', BG = '#080808';
+const W = 320, H = 170, SC = 3, ORANGE = GTE.channelColour(1), BG = '#080808';
 const lcd = {legend: true, lastKey: 0, autoHide: true, showIW: true, flash: '', sort: 'cno', page: 0, filter: 0};
 function font(px, bold) { return (bold ? 'bold ' : '') + px + 'px Montserrat, Arial, sans-serif'; }
 function txt(g, s, x, y, px, col, align, bold) {

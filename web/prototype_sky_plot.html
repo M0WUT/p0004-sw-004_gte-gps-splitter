@@ -13,7 +13,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>PROTOTYPE sky plot</title>
 <style>
-:root{--bg:#666;--accent:#e1970c;--fg:#fff}
+:root{--bg:#666;--accent:var(--gte-channel-1);--fg:#fff}
 *{box-sizing:border-box}
 body{background:var(--bg);color:var(--fg);font-family:Arial,sans-serif;margin:0;padding-bottom:80px}
 main{margin:16px}
@@ -46,6 +46,9 @@ details table td,details table th{padding:2px 8px;font-size:12px}
 #switcher button{border:0;background:#000;color:#fff;border-radius:999px;width:32px;height:32px;cursor:pointer;font-size:16px}
 #switcher span{min-width:280px;text-align:center}
 </style>
+<!-- Channel Colours come from GTE Core's /gte.js (GTE.channelColour(n)), never copied here.
+     PROTOTYPE: loaded from the sibling GTE Core checkout; on the Instrument it is /gte.js. -->
+<script src="../../p0004-sw-002_claude-firmware/web/gte.js"></script>
 </head>
 <body>
 <main id="root"></main>
@@ -53,10 +56,9 @@ details table td,details table th{padding:2px 8px;font-size:12px}
 <script>
 "use strict";
 // ---------- simulated receiver ----------
-// M0WUT default channel colours (p0004-sw-001 include/colours.h), skipping the orange
-// foreground: LVGL palette main LIGHT_GREEN, LIGHT_BLUE, PINK, YELLOW, PURPLE, BROWN.
-const CONST = {G:{n:'GPS',c:'#8bc34a'},E:{n:'Galileo',c:'#03a9f4'},R:{n:'GLONASS',c:'#e91e63'},
-  C:{n:'BeiDou',c:'#ffeb3b'},J:{n:'QZSS',c:'#9c27b0'},S:{n:'SBAS',c:'#795548'}};
+// Constellations take GTE Core's Channel Colours 2-7 in this order (Channel 1, the accent, skipped).
+const CONST = {G:{n:'GPS',c:GTE.channelColour(2)},E:{n:'Galileo',c:GTE.channelColour(3)},R:{n:'GLONASS',c:GTE.channelColour(4)},
+  C:{n:'BeiDou',c:GTE.channelColour(5)},J:{n:'QZSS',c:GTE.channelColour(6)},S:{n:'SBAS',c:GTE.channelColour(7)}};
 let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 const sats = [];
 for (const [k, n] of [['G',10],['E',8],['R',6],['C',7],['S',2],['J',1]]) {
@@ -95,7 +97,7 @@ const plotted = () => scenario === 'norx' ? [] : sats.filter(s => s.el !== null)
 const name = s => s.c + String(s.id).padStart(2, '0');
 
 // ---------- LCD drawing (logical 320 x 170) ----------
-const W = 320, H = 170, SC = 3, ORANGE = '#E1970C', BG = '#080808';
+const W = 320, H = 170, SC = 3, ORANGE = GTE.channelColour(1), BG = '#080808';
 const lcd = {legend:true, lastKey:0, autoHide:true, showIW:true, labels:false, view:'sky', flash:''};
 function font(px, bold) { return (bold ? 'bold ' : '') + px + 'px Montserrat, Arial, sans-serif'; }
 function txt(g, s, x, y, px, col, align, bold) {
