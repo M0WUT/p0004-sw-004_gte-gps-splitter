@@ -357,7 +357,7 @@
  * form: set
  * syntax: APPLication:DISPlay:CLOCk:PRIMary:COLour <colour>|DEF
  * brief: Set the colour of the Primary clock in the Default and Seven Segment fonts.
- * details: An alias of the primaryClockColour Config Parameter. Nixie uses the Glow colour instead. When only one clock is shown because both give the same time, it takes the Primary colour. DEF is GTE Core's Channel Colour 1 (ChannelColour(1), the M0WUT orange), read from Core rather than copied, so it follows any change there.
+ * details: An alias of the primaryClockColour Config Parameter. Nixie uses the Glow colour instead. When only one clock is shown because both give the same time, it takes the Primary colour. DEF is GTE Core's Channel Colour 1 (ChannelColour(1)), read from Core rather than copied, so it follows any change there.
  * param: colour | string "#RRGGBB" or DEF | Colour as hex RGB
  * errors: -224
  * group: Clock
@@ -378,7 +378,7 @@
  * form: set
  * syntax: APPLication:DISPlay:CLOCk:SECondary:COLour <colour>|DEF
  * brief: Set the colour of the Secondary clock in the Default and Seven Segment fonts.
- * details: An alias of the secondaryClockColour Config Parameter. Nixie uses the Glow colour instead. When only one clock is shown because both give the same time, it takes the Primary colour. DEF is GTE Core's Channel Colour 2 (ChannelColour(2), light green), read from Core rather than copied, so it follows any change there.
+ * details: An alias of the secondaryClockColour Config Parameter. Nixie uses the Glow colour instead. When only one clock is shown because both give the same time, it takes the Primary colour. DEF is GTE Core's Channel Colour 2 (ChannelColour(2)), read from Core rather than copied, so it follows any change there.
  * param: colour | string "#RRGGBB" or DEF | Colour as hex RGB
  * errors: -224
  * group: Clock
