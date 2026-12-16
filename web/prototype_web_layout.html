@@ -11,12 +11,12 @@
   B: tabs when wide, a dropdown (with ‹ › steps) when narrow; E: the dropdown at every width.
   ?phone=1 shows the page in a 390 px wide frame. ?rx=none simulates No GNSS Receiver,
   and ?norx=each|collapse picks how the page shows it.
-  Open the file directly in a browser; it needs the six prototype_*.html files beside it.
+  Run python3 web/prototype_serve.py and open http://localhost:8000/ (it serves GTE Core's /gte.js).
 -->
 <title>PROTOTYPE web page layout</title>
 <!-- Channel Colours come from GTE Core's /gte.js, never copied here.
-     PROTOTYPE: loaded from the sibling GTE Core checkout; on the Instrument it is /gte.js. -->
-<script src="../../p0004-sw-002_claude-firmware/web/gte.js"></script>
+     PROTOTYPE: run python3 web/prototype_serve.py, which serves GTE Core's own /gte.js, as the Instrument does. -->
+<script src="/gte.js"></script>
 <style>
 :root{--bg:#666;--accent:var(--gte-channel-1);--fg:#fff}
 *{box-sizing:border-box}
