@@ -1,0 +1,365 @@
+<!doctype html>
+<!--
+  PROTOTYPE: throwaway. Lives on branch prototype/receiver-details, never on main.
+  Map ticket "Prototype: Receiver details page" (#8).
+  Three LCD variants (320 x 170, drawn to scale x3) and three web variants of the
+  receiver details page, switchable with ?variant= and the floating bar (or the arrow keys).
+  Data is simulated from the UBX fields the research found (NAV-PVT/DOP/STATUS/TIMEUTC/
+  TIMELS/CLOCK, TIM-TP, MON-RF/COMMS/VER). Pick a scenario to see the failure states.
+  Open it by double-clicking; no server.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PROTOTYPE receiver details</title>
+<style>
+:root{--bg:#666;--accent:#e1970c;--fg:#fff}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:Arial,sans-serif;margin:0;padding-bottom:80px}
+main{margin:16px}
+.tabs{display:flex;flex-wrap:wrap;gap:5px;border-bottom:2px solid var(--accent)}
+.tab{padding:12px 20px;background:#555;color:#fff;border:1px solid #888;font-size:1rem}
+.tab.active{background:var(--accent);border-color:var(--accent);font-weight:bold}
+.panel{border:1px solid #888;padding:15px}
+h3{margin:0 0 8px;font-size:1.1em}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:5px 10px;border-bottom:1px solid #888;vertical-align:top}
+th{background:#555;font-size:13px;font-weight:normal;color:#ddd;width:42%}
+.big{font-size:2.2rem;font-weight:bold}
+.current{font-size:1.2rem;font-weight:bold;color:var(--accent)}
+.muted{color:#ddd;font-size:13px}
+.src{color:#bbb;font-size:11px;font-family:monospace}
+.cards{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));align-items:start}
+.card{background:#555;border:1px solid #888;padding:12px}
+.card table th{background:none;border-color:#777}
+.card table td{border-color:#777}
+.lamps{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+.lamp{display:flex;align-items:center;gap:8px;background:#555;border:1px solid #888;padding:8px 12px;min-width:150px}
+.lamp i{width:14px;height:14px;border-radius:50%;flex:none}
+.lamp b{display:block;font-size:13px}
+.lamp span{font-size:12px;color:#ddd}
+.two{display:grid;gap:20px;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}
+@media(max-width:850px){.two{grid-template-columns:1fr}}
+.spark{background:#1e1e1e;width:100%;height:70px;display:block}
+.sec th{background:var(--accent);color:#000;font-weight:bold;font-size:14px}
+.lcdwrap{display:flex;flex-direction:column;align-items:center;gap:10px}
+canvas.lcd{image-rendering:pixelated;border:6px solid #222;border-radius:6px;background:#080808;max-width:100%}
+.keys{display:flex;gap:6px}
+.keys button{width:234px;max-width:23vw;padding:10px;background:#333;color:#eee;border:1px solid #999;border-radius:4px;cursor:pointer}
+.opts{display:flex;flex-wrap:wrap;gap:16px;align-items:center;font-size:14px}
+.flash{height:1.2em;color:var(--accent);font-weight:bold}
+details{margin-top:14px;max-width:960px;width:100%}
+details pre{background:#333;padding:8px;font-size:12px;overflow:auto}
+.note{max-width:960px;font-size:14px;background:#555;padding:8px 12px;border-left:4px solid var(--accent)}
+#switcher{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:10px;
+ background:#fff;color:#000;border-radius:999px;padding:6px 10px;box-shadow:0 4px 16px rgba(0,0,0,.5);font:bold 14px system-ui;z-index:9}
+#switcher button{border:0;background:#000;color:#fff;border-radius:999px;width:32px;height:32px;cursor:pointer;font-size:16px}
+#switcher span{min-width:320px;text-align:center}
+</style>
+</head>
+<body>
+<main id="root"></main>
+<div id="switcher"><button id="prev">&larr;</button><span id="vlabel"></span><button id="next">&rarr;</button></div>
+<script>
+"use strict";
+// ---------- simulated receiver ----------
+// M0WUT default channel colours, skipping the orange (as on the sky plot prototype).
+const CONST = {G:{n:'GPS',s:'GPS',c:'#8bc34a'},E:{n:'Galileo',s:'GAL',c:'#03a9f4'},R:{n:'GLONASS',s:'GLO',c:'#e91e63'},
+  C:{n:'BeiDou',s:'BDS',c:'#ffeb3b'},J:{n:'QZSS',s:'QZS',c:'#9c27b0'},S:{n:'SBAS',s:'SBAS',c:'#795548'}};
+const OK = '#4caf50', WARN = '#ffb300', BAD = '#e53935', OFF = '#888';
+let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const jit = (v, a) => v + (rnd() - .5) * a;
+const SCEN = [['fix', '3D fix'], ['acq', 'Just powered on (acquiring)'], ['twod', '2D fix, few satellites'],
+  ['jam', 'Fix, jamming warning'], ['ant', 'Antenna short circuit'], ['norx', 'No GNSS Receiver']];
+let scenario = 'fix';
+const boot = Date.now();
+const hist = [];   // for web C's sparklines: last 10 min, one sample per second
+function state() {
+  const sc = scenario, up = (Date.now() - boot) / 1000;
+  if (sc === 'norx') return {rx: false};
+  const t = new Date();
+  const per = {G:[9,11], E:[7,8], R:[5,7], C:[6,8], J:[1,1], S:[0,2]};       // [used, tracked]
+  if (sc === 'twod') Object.assign(per, {G:[2,4], E:[1,3], R:[0,2], C:[0,1], J:[0,0], S:[0,1]});
+  if (sc === 'acq') Object.assign(per, {G:[0,5], E:[0,3], R:[0,2], C:[0,1], J:[0,0], S:[0,0]});
+  if (sc === 'ant') for (const k in per) per[k] = [0, 0];
+  if (sc === 'jam') Object.assign(per, {G:[6,9], E:[4,6], R:[3,5], C:[3,5], J:[0,1], S:[0,1]});
+  let used = 0, tracked = 0; for (const k in per) { used += per[k][0]; tracked += per[k][1]; }
+  const fixType = sc === 'twod' ? 2 : (sc === 'acq' || sc === 'ant') ? 0 : 3;
+  const has = fixType > 0, f = sc === 'jam' ? 2.5 : sc === 'twod' ? 6 : 1;
+  return {
+    rx: true, model: 'MAX-M10S', fw: 'SPG 5.10', prot: '34.10', hw: '00190000',
+    fixType, fixOk: has, used, tracked, per,
+    lat: 52.205312 + jit(0, 2e-6 * f), lon: 0.121843 + jit(0, 3e-6 * f),
+    hMSL: fixType === 3 ? jit(14.2, .4 * f) : null, hAcc: has ? jit(1.4 * f, .2) : null, vAcc: fixType === 3 ? jit(2.1 * f, .3) : null,
+    pdop: has ? jit(1.35 * f, .05) : null, hdop: has ? jit(.72 * f, .03) : null, vdop: fixType === 3 ? jit(1.1 * f, .04) : null,
+    utc: t, timeValid: sc !== 'ant' || true, resolved: sc !== 'acq' && sc !== 'ant',
+    tAcc: has ? jit(18 * f, 4) : sc === 'acq' ? 1.2e6 : null, utcStd: 'USNO', leap: 18, leapNext: 'None announced',
+    ppsLocked: has, qErr: has ? jit(0, 4000) : null,
+    clkB: jit(512340, 40), clkD: jit(412, 3), fAcc: has ? jit(1.1, .2) : null,
+    ttff: has ? (sc === 'jam' ? 41.8 : 26.4) : null, msss: up + (sc === 'acq' ? 12 : 3725),
+    ant: sc === 'ant' ? 'SHORT' : 'OK', antPower: sc === 'ant' ? 'OFF' : 'ON',
+    jam: sc === 'jam' ? 2 : 1, jamInd: sc === 'jam' ? 142 : 18, noise: sc === 'jam' ? 128 : 84, agc: sc === 'jam' ? 2210 : 5430,
+    spoof: sc === 'jam' ? 1 : 1, uart: jit(13, 1), uartPeak: 21,
+  };
+}
+const n = (v, d) => v === null || v === undefined ? '–' : v.toFixed(d);
+function maidenhead(lat, lon) {
+  lon += 180; lat += 90;
+  const A = 'ABCDEFGHIJKLMNOPQR', a = 'abcdefghijklmnopqrstuvwx';
+  return A[Math.floor(lon/20)] + A[Math.floor(lat/10)] + Math.floor(lon%20/2) + Math.floor(lat%10)
+    + a[Math.floor(lon%2*12)] + a[Math.floor(lat%1*24)]
+    + Math.floor(lon%(1/12)*120) + Math.floor(lat%(1/24)*240)            // extended square
+    + a[Math.floor(lon%(1/120)*2880)] + a[Math.floor(lat%(1/240)*5760)];  // sub-extended: 10 characters
+}
+const FIX = ['No fix', 'DR', '2D', '3D', 'GNSS+DR', 'Time only'];
+const pos = s => s.fixType ? {lat: n(Math.abs(s.lat), 5) + '° ' + (s.lat >= 0 ? 'N' : 'S'),
+  lon: n(Math.abs(s.lon), 5) + '° ' + (s.lon >= 0 ? 'E' : 'W'), loc: maidenhead(s.lat, s.lon)} : {lat: '–', lon: '–', loc: '----------'};
+const tAccS = v => v === null ? '–' : v >= 1e6 ? n(v / 1e6, 1) + ' ms' : v >= 1e3 ? n(v / 1e3, 1) + ' µs' : n(v, 0) + ' ns';
+const hms = s => { s = Math.floor(s); return Math.floor(s / 3600) + ':' + String(Math.floor(s / 60) % 60).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); };
+// Health lamps: [label, colour, short text]
+function lamps(s) {
+  if (!s.rx) return [['Receiver', BAD, 'Not found'], ['Antenna', OFF, '–'], ['Jamming', OFF, '–'],
+    ['Fix', OFF, '–'], ['Time', OFF, '–'], ['PPS', OFF, '–']];
+  return [
+    ['Receiver', OK, s.model],
+    ['Antenna', s.ant === 'OK' ? OK : BAD, s.ant === 'OK' ? 'OK' : s.ant === 'SHORT' ? 'Short circuit' : 'Open circuit'],
+    ['Jamming', [OFF, OK, WARN, BAD][s.jam], ['Unknown', 'None', 'Warning', 'Critical'][s.jam]],
+    ['Fix', s.fixType === 3 ? OK : s.fixType ? WARN : BAD, FIX[s.fixType] + (s.fixType ? ', ' + s.used + ' used' : '')],
+    ['Time', !s.resolved || s.tAcc === null ? BAD : s.tAcc < 1e3 ? OK : WARN,
+      s.resolved ? '±' + tAccS(s.tAcc) : 'Not resolved'],
+    ['PPS', s.ppsLocked ? OK : BAD, s.ppsLocked ? 'Locked' : 'Not locked'],
+  ];
+}
+
+// ---------- LCD drawing (logical 320 x 170) ----------
+const W = 320, H = 170, SC = 3, ORANGE = '#E1970C', BG = '#080808';
+const lcd = {legend: true, lastKey: 0, autoHide: true, showIW: true, page: 0, flash: ''};
+function font(px, bold) { return (bold ? 'bold ' : '') + px + 'px Montserrat, Arial, sans-serif'; }
+function txt(g, s, x, y, px, col, align, bold) {
+  g.font = font(px, bold); g.fillStyle = col; g.textAlign = align || 'left'; g.textBaseline = 'top'; g.fillText(s, x, y);
+}
+function rows(g, x, y, w, rh, list) {   // label left (grey), value right-aligned (white)
+  list.forEach(([l, v, c], i) => { txt(g, l, x, y + i * rh, 10, '#888'); txt(g, v, x + w, y + i * rh, 10, c || '#eee', 'right'); });
+}
+function iconWindow(g) {
+  g.fillStyle = BG; g.fillRect(150, 0, 170, 20);
+  ['#888', '#888', '#4caf50', '#888', ORANGE].forEach((c, i) => { g.fillStyle = c; g.fillRect(304 - i * 18, 4, 12, 12); });
+  if (lcd.showIW) { g.strokeStyle = '#f0f'; g.setLineDash([2, 2]); g.strokeRect(150.5, .5, 169, 19); g.setLineDash([]); }
+}
+function legend(g, labels) {
+  if (!lcd.legend) return;
+  g.fillStyle = '#161616'; g.fillRect(0, 140, 320, 30); g.fillStyle = ORANGE; g.fillRect(0, 140, 320, 1);
+  labels.forEach((l, i) => {
+    if (i) { g.fillStyle = '#2A2A2A'; g.fillRect(80 * i, 141, 1, 29); }
+    if (l) txt(g, l, 80 * i + 40, 143, 14, ORANGE, 'center');
+  });
+}
+function noRx(g) { txt(g, 'No GNSS Receiver', 160, 62, 16, ORANGE, 'center', true);
+  txt(g, 'Nothing on the serial link', 160, 84, 10, '#888', 'center'); }
+const time = s => s.utc.toISOString().substr(11, 8);
+const LCD = {
+  A: { name: 'Everything at once: two dense columns', keys: () => ['Next', '', '', ''], key() {},
+    draw(g, s) {
+      const p = pos(s);
+      txt(g, FIX[s.fixType], 4, 3, 14, s.fixType === 3 ? OK : s.fixType ? WARN : BAD, 'left', true);
+      txt(g, s.used + '/' + s.tracked, 146, 5, 10, '#ccc', 'right');
+      rows(g, 4, 22, 142, 11.5, [['Lat', p.lat], ['Lon', p.lon], ['Locator', p.loc, ORANGE], ['Height', s.hMSL === null ? '–' : n(s.hMSL, 1) + ' m'],
+        ['H / V acc', s.hAcc === null ? '–' : n(s.hAcc, 1) + ' / ' + n(s.vAcc, 1) + ' m'],
+        ['P / H / V DOP', s.pdop === null ? '–' : n(s.pdop, 1) + ' / ' + n(s.hdop, 1) + ' / ' + n(s.vdop, 1)],
+        ['TTFF', s.ttff === null ? '–' : n(s.ttff, 1) + ' s'], ['Uptime', hms(s.msss)],
+        ['Antenna', s.ant + ', ' + s.antPower, s.ant === 'OK' ? '#eee' : BAD],
+        ['Jamming', ['?', 'None', 'Warning', 'Critical'][s.jam], [OFF, '#eee', WARN, BAD][s.jam]]]);
+      g.fillStyle = '#2a2a2a'; g.fillRect(158, 22, 1, 116);
+      rows(g, 166, 22, 150, 11.5, [['UTC', time(s)], ['Date', s.utc.toISOString().substr(0, 10)],
+        ['Time acc', s.resolved ? tAccS(s.tAcc) : 'unresolved', s.resolved ? '#eee' : WARN], ['Leap s', String(s.leap)],
+        ['PPS', s.ppsLocked ? 'Locked' : 'Not locked', s.ppsLocked ? '#eee' : BAD], ['qErr', s.qErr === null ? '–' : n(s.qErr / 1000, 2) + ' ns'],
+        ['Clk drift', n(s.clkD, 0) + ' ns/s'], ['Freq acc', s.fAcc === null ? '–' : n(s.fAcc, 1) + ' ps/s'],
+        ['Receiver', s.model], ['Firmware', s.fw]]);
+    }},
+  B: { name: 'Headline + Soft Key 2 pages (Position / Time / Health)', keys: () => ['Next', ['Time', 'Health', 'Position'][lcd.page], '', ''],
+    key(k) { if (k === 2) lcd.page = (lcd.page + 1) % 3; },
+    draw(g, s) {
+      const p = pos(s);
+      txt(g, FIX[s.fixType], 4, 2, 24, s.fixType === 3 ? OK : s.fixType ? WARN : BAD, 'left', true);
+      txt(g, s.used + ' used / ' + s.tracked + ' tracked', 4, 30, 10, '#ccc');
+      // per-constellation used counts in a row under the Icon Window
+      let x = 156; for (const k of 'GERCJS') { const [u, t] = s.per[k];
+        txt(g, CONST[k].s, x, 24, 10, CONST[k].c); txt(g, u + '/' + t, x, 35, 10, '#ccc'); x += 27; }
+      g.fillStyle = '#2a2a2a'; g.fillRect(0, 48, 320, 1);
+      const title = ['Position', 'Time & PPS', 'Receiver health'][lcd.page];
+      txt(g, title, 4, 52, 10, ORANGE, 'left', true); txt(g, (lcd.page + 1) + '/3', 316, 52, 10, '#888', 'right');
+      const big = (l, v, x, y, c) => { txt(g, l, x, y, 10, '#888'); txt(g, v, x, y + 11, 16, c || '#fff', 'left', true); };
+      if (lcd.page === 0) {
+        big('Locator', p.loc, 4, 66, ORANGE); big('Height (MSL)', s.hMSL === null ? '–' : n(s.hMSL, 1) + ' m', 112, 66); big('HDOP', n(s.hdop, 2), 228, 66);
+        big('Latitude', p.lat, 4, 100); big('Longitude', p.lon, 112, 100);
+        big('Accuracy', s.hAcc === null ? '–' : '±' + n(s.hAcc, 1) + ' m', 228, 100);
+      } else if (lcd.page === 1) {
+        big('UTC', time(s), 4, 66); big('Time accuracy', s.resolved ? '±' + tAccS(s.tAcc) : 'Unresolved', 112, 66, s.resolved ? '#fff' : WARN);
+        big('Leap s', String(s.leap), 228, 66);
+        big('PPS', s.ppsLocked ? 'Locked' : 'Not locked', 4, 100, s.ppsLocked ? OK : BAD);
+        big('qErr', s.qErr === null ? '–' : n(s.qErr / 1000, 2) + ' ns', 112, 100); big('Drift', n(s.clkD, 0) + ' ns/s', 228, 100);
+      } else {
+        big('Antenna', s.ant + ' (' + s.antPower + ')', 4, 66, s.ant === 'OK' ? OK : BAD);
+        big('Jamming', ['?', 'None', 'Warning', 'Critical'][s.jam], 112, 66, [OFF, OK, WARN, BAD][s.jam]);
+        big('TTFF', s.ttff === null ? '–' : n(s.ttff, 1) + ' s', 228, 66);
+        big('Receiver', s.model, 4, 100); big('Firmware', s.fw, 112, 100); big('UART', n(s.uart, 0) + ' %', 228, 100);
+      }
+    }},
+  C: { name: 'Health lamps left, key numbers right', keys: () => ['Next', '', '', ''], key() {},
+    draw(g, s) {
+      lamps(s).forEach(([l, c, t], i) => {
+        const y = 3 + i * 23; g.beginPath(); g.arc(8, y + 7, 5, 0, 7); g.fillStyle = c; g.fill();
+        txt(g, l, 17, y, 12, '#fff', 'left', true); txt(g, t, 17, y + 12, 10, '#aaa');
+      });
+      g.fillStyle = '#2a2a2a'; g.fillRect(92, 4, 1, 134);
+      if (!s.rx) return;
+      const p = pos(s), X = 98, R = 316;
+      txt(g, p.loc, X, 22, 20, ORANGE, 'left', true);
+      txt(g, p.lat + '   ' + p.lon, X, 46, 12, '#ccc');
+      [['Height (MSL)', s.hMSL === null ? '\u2013' : n(s.hMSL, 1) + ' m'],
+       ['Accuracy H / V', s.hAcc === null ? '\u2013' : n(s.hAcc, 1) + ' / ' + n(s.vAcc, 1) + ' m'],
+       ['HDOP / PDOP', s.hdop === null ? '\u2013' : n(s.hdop, 2) + ' / ' + n(s.pdop, 2)],
+       ['UTC', time(s)]].forEach(([l, v], i) => { txt(g, l, X, 62 + i * 13, 12, '#888'); txt(g, v, R, 62 + i * 13, 12, '#eee', 'right'); });
+      // used / tracked for each constellation
+      let x = X; for (const k of 'GERCJS') { const [u, t] = s.per[k];
+        txt(g, CONST[k].s, x, 116, 10, CONST[k].c); txt(g, u + '/' + t, x, 127, 10, '#ccc'); x += 37; }
+    }},
+};
+function drawLcd(cv, v) {
+  const g = cv.getContext('2d'); g.setTransform(SC, 0, 0, SC, 0, 0);
+  g.fillStyle = BG; g.fillRect(0, 0, W, H);
+  const s = state();
+  if (s.rx) LCD[v].draw(g, s); else if (v === 'C') LCD[v].draw(g, s); else noRx(g);
+  iconWindow(g); legend(g, LCD[v].keys());
+}
+function press(v, k) {
+  lcd.lastKey = Date.now();
+  if (!lcd.legend) { lcd.legend = true; return; }      // first press after hiding only shows the legend
+  if (k === 1) { lcd.flash = 'Next → Satellite breakdown page'; setTimeout(() => lcd.flash = '', 1200); }
+  else LCD[v].key(k);
+}
+
+// ---------- web drawing ----------
+const tr = (l, v, src, cls) => `<tr><th>${l}</th><td class="${cls || ''}"${src ? ` title="UBX: ${src}"` : ''}>${v}</td></tr>`;
+function sections(s, src) {   // [title, rows] shared by web A and B
+  const p = pos(s), S = src ? x => x : () => '';
+  return [
+    ['Fix', [tr('Fix type', FIX[s.fixType] + (s.fixOk ? '' : ' (not valid)'), S('NAV-PVT.fixType')),
+      tr('Satellites', s.used + ' used / ' + s.tracked + ' tracked', S('NAV-SAT')),
+      tr('By constellation', Object.entries(s.per).map(([k, [u, t]]) => `<span style="color:${CONST[k].c}">${CONST[k].s}</span> ${u}/${t}`).join(' &nbsp;')),
+      tr('PDOP / HDOP / VDOP', n(s.pdop, 2) + ' / ' + n(s.hdop, 2) + ' / ' + n(s.vdop, 2), S('NAV-DOP')),
+      tr('Time to first fix', s.ttff === null ? '–' : n(s.ttff, 1) + ' s', S('NAV-STATUS.ttff'))]],
+    ['Position', [tr('Locator', `<span class="current">${p.loc}</span>`), tr('Latitude', p.lat, S('NAV-PVT.lat')), tr('Longitude', p.lon, S('NAV-PVT.lon')),
+      tr('Height (MSL)', s.hMSL === null ? '–' : n(s.hMSL, 1) + ' m', S('NAV-PVT.hMSL')),
+      tr('Accuracy, horizontal', s.hAcc === null ? '–' : '±' + n(s.hAcc, 2) + ' m', S('NAV-PVT.hAcc')),
+      tr('Accuracy, vertical', s.vAcc === null ? '–' : '±' + n(s.vAcc, 2) + ' m', S('NAV-PVT.vAcc'))]],
+    ['Time', [tr('UTC', s.utc.toISOString().replace('T', ' ').substr(0, 19), S('NAV-PVT')),
+      tr('Resolved', s.resolved ? 'Yes' : 'No (may be ~20 s out)', S('NAV-PVT.valid.fullyResolved')),
+      tr('Time accuracy', '±' + tAccS(s.tAcc), S('NAV-PVT.tAcc')),
+      tr('Leap seconds', s.leap + ' (next: ' + s.leapNext + ')', S('NAV-TIMELS')), tr('UTC standard', s.utcStd, S('NAV-TIMEUTC'))]],
+    ['PPS and receiver clock', [tr('PPS', s.ppsLocked ? 'Locked to GNSS' : 'Not locked', S('TIM-TP.flags')),
+      tr('qErr (next edge)', s.qErr === null ? '–' : n(s.qErr / 1000, 3) + ' ns', S('TIM-TP.qErr')),
+      tr('Clock bias', n(s.clkB / 1000, 1) + ' µs', S('NAV-CLOCK.clkB')), tr('Clock drift', n(s.clkD, 1) + ' ns/s', S('NAV-CLOCK.clkD')),
+      tr('Frequency accuracy', s.fAcc === null ? '–' : n(s.fAcc, 2) + ' ps/s', S('NAV-CLOCK.fAcc'))]],
+    ['Antenna and RF', [tr('Antenna', s.ant + ', power ' + s.antPower, S('MON-RF.antStatus')),
+      tr('Jamming', ['Unknown', 'None', 'Warning', 'Critical'][s.jam] + ' (indicator ' + s.jamInd + '/255)', S('MON-RF.jammingState')),
+      tr('Noise / AGC', s.noise + ' / ' + s.agc, S('MON-RF')), tr('Spoofing', ['Unknown', 'None indicated', 'Indicated', 'Multiple indicated'][s.spoof], S('NAV-STATUS'))]],
+    ['Receiver', [tr('Module', s.model, S('MON-VER')), tr('Firmware', s.fw + ', protocol ' + s.prot, S('MON-VER')),
+      tr('Receiver uptime', hms(s.msss), S('NAV-STATUS.msss')),
+      tr('Serial link load', n(s.uart, 0) + ' % (peak ' + s.uartPeak + ' %), 115200 baud', S('MON-COMMS'))]],
+  ];
+}
+const noRxWeb = '<div class="big" style="color:var(--accent)">No GNSS Receiver</div><p class="muted">Nothing on the serial link since power-up. Check the user IO connectors.</p>';
+const lampHtml = s => '<div class="lamps">' + lamps(s).map(([l, c, t]) => `<div class="lamp"><i style="background:${c}"></i><div><b>${l}</b><span>${t}</span></div></div>`).join('') + '</div>';
+function spark(key, label, fmt, col) {
+  const v = hist.map(h => h[key]).filter(x => x !== null);
+  if (v.length < 2) return `<p class="muted">${label}: collecting…</p>`;
+  const lo = Math.min(...v), hi = Math.max(...v), r = hi - lo || 1, w = 400, h = 70;
+  const pts = hist.map((h0, i) => h0[key] === null ? null : [i / (hist.length - 1) * w, h - 6 - (h0[key] - lo) / r * (h - 12)]);
+  let d = ''; pts.forEach((p, i) => { if (p) d += (d && pts[i - 1] ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1); });
+  return `<div class="muted">${label}: <b style="color:#fff">${fmt(v[v.length - 1])}</b> <span class="src">(last ${Math.round(hist.length / 60 * 10) / 10} min, ${fmt(lo)}–${fmt(hi)})</span></div>
+    <svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><path d="${d}" fill="none" stroke="${col}" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`;
+}
+const WEB = {
+  A: { name: 'Cards, one per group', html: s => s.rx ? '<div class="cards">' + sections(s, false).map(([t, r]) =>
+      `<div class="card"><h3>${t}</h3><table>${r.join('')}</table></div>`).join('') + '</div>' : noRxWeb },
+  B: { name: 'Health lamps + one long table (UBX source on hover)', html: s => s.rx ? lampHtml(s) + '<table>' + sections(s, true).map(([t, r]) =>
+      `<tr class="sec"><th colspan="2">${t}</th></tr>${r.join('')}`).join('') + '</table>' : lampHtml(s) + noRxWeb },
+  C: { name: 'Lamps + headline + 10-minute trends', html: s => {
+      if (!s.rx) return lampHtml(s) + noRxWeb;
+      const p = pos(s);
+      return lampHtml(s) + `<div class="two"><div>
+        <div class="big" style="color:var(--accent)">${p.loc}</div><div class="muted">${p.lat}, ${p.lon}, ${s.hMSL === null ? '–' : n(s.hMSL, 1) + ' m'} MSL</div>
+        <div class="big" style="margin-top:12px">${s.utc.toISOString().substr(11, 8)} <span class="muted">UTC</span></div>
+        <div class="muted">${s.utc.toISOString().substr(0, 10)} &middot; leap seconds ${s.leap} &middot; ${s.utcStd}</div>
+        <details style="margin-top:14px"><summary>Every receiver detail</summary><table>${sections(s, false).map(([t, r]) =>
+          `<tr class="sec"><th colspan="2">${t}</th></tr>${r.join('')}`).join('')}</table></details></div>
+        <div>${spark('hAcc', 'Horizontal accuracy', v => '±' + n(v, 2) + ' m', '#03a9f4')}
+        ${spark('tAcc', 'Time accuracy', v => '±' + tAccS(v), '#8bc34a')}
+        ${spark('used', 'Satellites used', v => n(v, 0), '#ffeb3b')}
+        ${spark('qErr', 'PPS qErr', v => n(v / 1000, 2) + ' ns', '#e91e63')}</div></div>`; } },
+};
+
+// ---------- shell ----------
+const KEYS = ['lcd-A', 'lcd-B', 'lcd-C', 'web-A', 'web-B', 'web-C'];
+let variant = new URLSearchParams(location.search).get('variant'); if (!KEYS.includes(variant)) variant = 'lcd-A';
+const label = v => { const [k, l] = v.split('-'); return (k === 'lcd' ? 'LCD ' : 'Web ') + l + ' (' + (k === 'lcd' ? LCD : WEB)[l].name + ')'; };
+function setVariant(v) { variant = v; history.replaceState(null, '', '?variant=' + v); build(); }
+function cycle(d) { setVariant(KEYS[(KEYS.indexOf(variant) + d + KEYS.length) % KEYS.length]); }
+document.getElementById('prev').onclick = () => cycle(-1);
+document.getElementById('next').onclick = () => cycle(1);
+addEventListener('keydown', e => {
+  if (e.target.matches('input,textarea,select,[contenteditable]')) return;
+  if (e.key === 'ArrowLeft') cycle(-1); else if (e.key === 'ArrowRight') cycle(1);
+  else if (variant.startsWith('lcd') && '1234'.includes(e.key)) press(variant.slice(4), +e.key);
+});
+const scenarioSel = () => `<label>Scenario <select id="sc">${SCEN.map(([k, nm]) => `<option value="${k}" ${k === scenario ? 'selected' : ''}>${nm}</option>`).join('')}</select></label>`;
+function build() {
+  const root = document.getElementById('root'); const [kind, v] = variant.split('-');
+  document.getElementById('vlabel').textContent = label(variant);
+  if (kind === 'lcd') {
+    root.innerHTML = `<div class="lcdwrap"><div class="note">LCD ${v}: ${LCD[v].name}. 320 × 170 drawn at ×3. Magenta dashes: the Icon Window.
+      Keys 1–4 (or the buttons) are the Soft Keys; Soft Key 1 is always Next. The legend covers the bottom 30 px for 5 s after a press.</div>
+      <canvas class="lcd" id="cv" width="${W * SC}" height="${H * SC}"></canvas>
+      <div class="keys">${[1, 2, 3, 4].map(k => `<button data-k="${k}">Soft Key ${k}</button>`).join('')}</div>
+      <div class="flash" id="flash"></div>
+      <div class="opts"><label><input type="checkbox" id="ah" ${lcd.autoHide ? 'checked' : ''}> Legend hides after 5 s</label>
+      <label><input type="checkbox" id="iw" ${lcd.showIW ? 'checked' : ''}> Outline the Icon Window</label>${scenarioSel()}</div>
+      <details><summary>State: the simulated receiver</summary><pre id="state"></pre></details></div>`;
+    root.querySelectorAll('.keys button').forEach(b => b.onclick = () => press(v, +b.dataset.k));
+    document.getElementById('ah').onchange = e => { lcd.autoHide = e.target.checked; lcd.legend = true; lcd.lastKey = Date.now(); };
+    document.getElementById('iw').onchange = e => lcd.showIW = e.target.checked;
+  } else {
+    root.innerHTML = `<nav class="tabs">${['Sky', 'Azimuth History', 'Receiver', 'Satellites', 'Clock', 'Counter', 'Settings']
+      .map((t, i) => `<span class="tab ${i === 2 ? 'active' : ''}">${t}</span>`).join('')}</nav>
+      <section class="panel"><div class="opts" style="margin-bottom:10px">${scenarioSel()}</div><div id="web"></div></section>`;
+  }
+  document.getElementById('sc').onchange = e => { scenario = e.target.value; hist.length = 0; render(); };
+  lcd.lastKey = Date.now(); render();
+}
+let openDetails = false;
+function render() {
+  const [kind, v] = variant.split('-');
+  if (kind === 'lcd') {
+    if (lcd.autoHide && lcd.legend && Date.now() - lcd.lastKey > 5000) lcd.legend = false;
+    drawLcd(document.getElementById('cv'), v);
+    document.getElementById('flash').textContent = lcd.flash;
+    const s = state(); if (s.utc) s.utc = s.utc.toISOString();
+    document.getElementById('state').textContent = JSON.stringify(s, (k, x) => typeof x === 'number' ? Math.round(x * 1e6) / 1e6 : x, 1);
+  } else {
+    const box = document.getElementById('web'), d = box.querySelector('details'); if (d) openDetails = d.open;
+    box.innerHTML = WEB[v].html(state());
+    const d2 = box.querySelector('details'); if (d2) { d2.open = openDetails; d2.ontoggle = () => openDetails = d2.open; }
+  }
+}
+setInterval(() => {
+  const s = state(); if (s.rx) { hist.push({hAcc: s.hAcc, tAcc: s.tAcc, used: s.used, qErr: s.qErr}); if (hist.length > 600) hist.shift(); }
+  if (!document.querySelector('select:focus')) render();
+}, 1000);
+setInterval(() => { if (variant.startsWith('lcd')) render(); }, 100);
+build();
+</script>
+<script src="prototype_embed.js"></script>
+</body>
+</html>

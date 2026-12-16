@@ -1,0 +1,390 @@
+<!doctype html>
+<!--
+  PROTOTYPE: throwaway. Lives on branch prototype/satellite-breakdown, never on main.
+  Map ticket "Prototype: Satellite breakdown page" (#9).
+  Three LCD variants (320 x 170, drawn to scale x3) and three web variants of the
+  per-satellite breakdown, switchable with ?variant= and the floating bar (or the arrow keys).
+  Data is simulated from UBX-NAV-SAT (+ NAV-SIG) fields the research found. Pick a scenario.
+  Open it by double-clicking; no server.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PROTOTYPE satellite breakdown</title>
+<style>
+:root{--bg:#666;--accent:#e1970c;--fg:#fff}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:Arial,sans-serif;margin:0;padding-bottom:80px}
+main{margin:16px}
+.tabs{display:flex;flex-wrap:wrap;gap:5px;border-bottom:2px solid var(--accent)}
+.tab{padding:12px 20px;background:#555;color:#fff;border:1px solid #888;font-size:1rem}
+.tab.active{background:var(--accent);border-color:var(--accent);font-weight:bold}
+.panel{border:1px solid #888;padding:15px}
+h3{margin:0 0 8px;font-size:1.1em}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:4px 8px;border-bottom:1px solid #888;white-space:nowrap}
+th{background:#555;font-size:13px;font-weight:normal;color:#ddd}
+th.sort{cursor:pointer}th.sort:hover{color:#fff}
+td.num,th.num{text-align:right}
+tr.dim td{color:#aaa}
+tr.bad td{background:#5a2626}
+tr.sel td{background:#7a5a20}
+.muted{color:#ddd;font-size:13px}
+.big{font-size:2rem;font-weight:bold}
+.chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.chip{border:2px solid;border-radius:999px;padding:3px 10px;font-size:13px;cursor:pointer;background:#555;user-select:none}
+.chip.off{opacity:.35}
+.cbar{display:inline-block;height:10px;vertical-align:middle;border:2px solid}
+.cards{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(470px,1fr));align-items:start}
+.card .cbar{max-width:70px}.card td,.card th{padding:4px 5px}
+.card{background:#555;border:1px solid #888;border-top:4px solid;padding:10px}
+.card table th{background:none;border-color:#777}.card table td{border-color:#777}
+.two{display:grid;gap:20px;grid-template-columns:minmax(0,2fr) minmax(260px,1fr);align-items:start}
+@media(max-width:850px){.two{grid-template-columns:1fr}}
+.detail th{width:45%}
+.scroll{overflow-x:auto}
+.lcdwrap{display:flex;flex-direction:column;align-items:center;gap:10px}
+canvas.lcd{image-rendering:pixelated;border:6px solid #222;border-radius:6px;background:#080808;max-width:100%}
+.keys{display:flex;gap:6px}
+.keys button{width:234px;max-width:23vw;padding:10px;background:#333;color:#eee;border:1px solid #999;border-radius:4px;cursor:pointer}
+.opts{display:flex;flex-wrap:wrap;gap:16px;align-items:center;font-size:14px}
+.flash{height:1.2em;color:var(--accent);font-weight:bold}
+details{margin-top:14px;max-width:960px;width:100%}
+details pre{background:#333;padding:8px;font-size:12px;overflow:auto;max-height:300px}
+.note{max-width:960px;font-size:14px;background:#555;padding:8px 12px;border-left:4px solid var(--accent)}
+#switcher{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:10px;
+ background:#fff;color:#000;border-radius:999px;padding:6px 10px;box-shadow:0 4px 16px rgba(0,0,0,.5);font:bold 14px system-ui;z-index:9}
+#switcher button{border:0;background:#000;color:#fff;border-radius:999px;width:32px;height:32px;cursor:pointer;font-size:16px}
+#switcher span{min-width:340px;text-align:center}
+</style>
+</head>
+<body>
+<main id="root"></main>
+<div id="switcher"><button id="prev">&larr;</button><span id="vlabel"></span><button id="next">&rarr;</button></div>
+<script>
+"use strict";
+// ---------- simulated receiver: one NAV-SAT entry per satellite, NAV-SIG detail merged in ----------
+const CONST = {G:{n:'GPS',s:'GPS',c:'#8bc34a',sig:'L1 C/A'},E:{n:'Galileo',s:'GAL',c:'#03a9f4',sig:'E1 C'},
+  R:{n:'GLONASS',s:'GLO',c:'#e91e63',sig:'L1 OF'},C:{n:'BeiDou',s:'BDS',c:'#ffeb3b',sig:'B1 C'},
+  J:{n:'QZSS',s:'QZSS',c:'#9c27b0',sig:'L1 C/A'},S:{n:'SBAS',s:'SBAS',c:'#795548',sig:'L1 C/A'}};
+const ORDER = 'GERCJS';
+const OK = '#4caf50', WARN = '#ffb300', BAD = '#e53935';
+const band = cno => cno >= 35 ? OK : cno >= 25 ? WARN : BAD;   // same bands as the Sky Plot's top-8 bars
+const QUAL = ['No signal', 'Searching', 'Acquired', 'Unusable', 'Code lock', 'Carrier lock', 'Carrier lock', 'Carrier lock'];
+const ORBIT = ['None', 'Ephemeris', 'Almanac', 'AssistNow Offline', 'AssistNow Auto', 'Other', 'Other', 'Other'];
+const HEALTH = ['Unknown', 'Healthy', 'Unhealthy'];
+const CORR = ['None', 'SBAS', 'BeiDou', 'RTCM2', 'RTCM3 OSR', 'RTCM3 SSR', 'QZSS SLAS', 'SPARTN'];
+let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const SCEN = [['fix', '3D fix, ~30 tracked'], ['busy', 'Clear sky, ~55 tracked'], ['acq', 'Just powered on (acquiring)'],
+  ['nofix', 'Tracking, no fix'], ['norx', 'No GNSS Receiver']];
+let scenario = 'fix';
+let sats = [];
+function makeSats() {
+  seed = 7; sats = [];
+  const counts = scenario === 'busy' ? {G:14,E:11,R:9,C:13,J:3,S:4} : {G:11,E:8,R:7,C:8,J:1,S:3};
+  for (const k of ORDER) for (let i = 0; i < counts[k]; i++) {
+    let id = k === 'S' ? [123, 126, 136, 121][i] : k === 'R' && i === 6 ? 255 : 1 + Math.floor(rnd() * (k === 'C' ? 46 : 32));
+    if (sats.some(s => s.c === k && s.id === id && id !== 255)) id = id + 1;
+    const predicted = rnd() < .15;                      // listed by NAV-SAT but not tracked
+    const el = Math.round(rnd() * 85 + 2), cnoBase = Math.round(22 + el / 85 * 22 + rnd() * 6);
+    const noOrbit = !predicted && (id === 255 || rnd() < .06);
+    sats.push({c: k, id, el: noOrbit ? null : el, az: noOrbit ? null : Math.round(rnd() * 359), cnoBase,
+      predicted, noOrbit, unhealthy: rnd() < .03, resBase: (rnd() - .5) * 8, freqId: k === 'R' ? Math.floor(rnd() * 14) - 7 : null,
+      sbasCorr: k !== 'S' && rnd() < .7, auth: k === 'E' ? (rnd() < .8 ? 'Authenticated' : 'Not yet') : null});
+  }
+}
+// Every second the sim produces the NAV-SAT list for this scenario.
+function state() {
+  if (scenario === 'norx') return {rx: false};
+  const t = Date.now() / 1000, acq = scenario === 'acq', nofix = scenario === 'nofix';
+  const list = sats.map((s, i) => {
+    let cno = s.predicted ? 0 : Math.max(0, Math.round(s.cnoBase + Math.sin(t / 3 + i) * 1.5));
+    if (acq) cno = i % 3 ? 0 : Math.max(0, cno - 8);
+    let q = s.predicted || cno === 0 ? (s.predicted ? 1 : 1) : cno < 20 ? 3 : cno < 28 ? 4 : 7;
+    if (acq && cno) q = 2 + (i % 3);
+    const orbit = s.noOrbit ? 0 : acq ? 2 : 1;
+    const used = !nofix && !acq && !s.predicted && !s.unhealthy && q >= 4 && orbit === 1 && cno >= 22;
+    return {c: s.c, id: s.id, sv: CONST[s.c].s + ' ' + (s.id === 255 ? '?' : s.id),
+      el: s.el, az: s.az, cno, q, used, health: s.unhealthy ? 2 : s.noOrbit ? 0 : 1, orbit,
+      eph: orbit === 1, alm: !s.noOrbit, prRes: used ? +(s.resBase + Math.sin(t + i) * .4).toFixed(1) : null,
+      sig: CONST[s.c].sig, freqId: s.freqId, corr: used && s.sbasCorr ? 1 : 0, iono: used ? (s.sbasCorr ? 'SBAS' : 'Klobuchar') : '–',
+      auth: s.auth, tracked: !s.predicted && cno > 0};
+  });
+  const tracked = list.filter(s => s.tracked);
+  return {rx: true, list, tracked, used: tracked.filter(s => s.used).length};
+}
+const shortId = s => s.c + (s.id === 255 ? '?' : String(s.id).padStart(2, '0'));   // G05, E11, R?, S123
+const deg = v => v === null ? '–' : v + '°';
+const byConst = (a, b) => ORDER.indexOf(a.c) - ORDER.indexOf(b.c) || a.id - b.id;
+const byCno = (a, b) => b.cno - a.cno || byConst(a, b);
+
+// ---------- LCD drawing (logical 320 x 170) ----------
+const W = 320, H = 170, SC = 3, ORANGE = '#E1970C', BG = '#080808';
+const lcd = {legend: true, lastKey: 0, autoHide: true, showIW: true, flash: '', sort: 'cno', page: 0, filter: 0};
+function font(px, bold) { return (bold ? 'bold ' : '') + px + 'px Montserrat, Arial, sans-serif'; }
+function txt(g, s, x, y, px, col, align, bold) {
+  g.font = font(px, bold); g.fillStyle = col; g.textAlign = align || 'left'; g.textBaseline = 'top'; g.fillText(s, x, y);
+}
+function iconWindow(g) {
+  g.fillStyle = BG; g.fillRect(150, 0, 170, 20);
+  ['#888', '#888', '#4caf50', '#888', ORANGE].forEach((c, i) => { g.fillStyle = c; g.fillRect(304 - i * 18, 4, 12, 12); });
+  if (lcd.showIW) { g.strokeStyle = '#f0f'; g.setLineDash([2, 2]); g.strokeRect(150.5, .5, 169, 19); g.setLineDash([]); }
+}
+function legend(g, labels) {
+  if (!lcd.legend) return;
+  g.fillStyle = '#161616'; g.fillRect(0, 140, 320, 30); g.fillStyle = ORANGE; g.fillRect(0, 140, 320, 1);
+  labels.forEach((l, i) => {
+    if (i) { g.fillStyle = '#2A2A2A'; g.fillRect(80 * i, 141, 1, 29); }
+    if (l) txt(g, l, 80 * i + 40, 143, 14, ORANGE, 'center');
+  });
+}
+function cnoBar(g, x, y, w, h, s, max) {   // filled = used, 1 px outline = tracked only
+  const len = Math.max(2, Math.min(w, s.cno / (max || 50) * w)), col = band(s.cno);
+  if (s.used) { g.fillStyle = col; g.fillRect(x, y, len, h); }
+  else { g.strokeStyle = col; g.lineWidth = 1; g.strokeRect(x + .5, y + .5, len - 1, h - 1); }
+}
+function header(g, s, prefix) {   // must fit left of the Icon Window (x < 150)
+  let x = 4;
+  if (prefix) { txt(g, prefix, x, 4, 11, prefix.c || '#fff', 'left', true); g.font = font(11, true); x += g.measureText(prefix).width + 6; }
+  txt(g, String(s.used), x, 4, 11, '#fff', 'left', true); g.font = font(11, true); x += g.measureText(String(s.used)).width + 3;
+  txt(g, 'used / ', x, 5, 10, '#999'); g.font = font(10); x += g.measureText('used / ').width;
+  txt(g, String(s.tracked.length), x, 4, 11, '#fff', 'left', true); g.font = font(11, true); x += g.measureText(String(s.tracked.length)).width + 3;
+  txt(g, 'tracked', x, 5, 10, '#999');
+}
+function noRx(g) { txt(g, 'No GNSS Receiver', 160, 62, 16, ORANGE, 'center', true);
+  txt(g, 'Nothing on the serial link', 160, 84, 10, '#888', 'center'); }
+const pages = (n, per) => Math.max(1, Math.ceil(n / per));
+const bottom = () => lcd.legend ? 138 : 168;
+const LCD = {
+  A: { name: 'Scrolling table, one row per satellite',
+    keys: () => ['Next', lcd.sort === 'cno' ? 'By ID' : 'By C/N0', 'Up', 'Down'],
+    key(k, s) { if (k === 2) { lcd.sort = lcd.sort === 'cno' ? 'id' : 'cno'; lcd.page = 0; }
+      const per = Math.floor((bottom() - 33) / 11), max = Math.max(0, s.tracked.length - per);
+      if (k === 3) lcd.page = Math.max(0, lcd.page - per); if (k === 4) lcd.page = Math.min(max, lcd.page + per); },
+    draw(g, s) {
+      header(g, s);
+      const cols = [['Sat', 4], ['El', 46, 'right'], ['Az', 72, 'right'], ['C/N0', 80], ['Lock', 196], ['Orbit', 258]];
+      cols.forEach(([l, x, a]) => txt(g, l, x, 21, 9, '#888', a));
+      g.fillStyle = '#2a2a2a'; g.fillRect(0, 31, 320, 1);
+      const list = [...s.tracked].sort(lcd.sort === 'cno' ? byCno : byConst);
+      const per = Math.floor((bottom() - 33) / 11); lcd.page = Math.min(lcd.page, Math.max(0, list.length - per));
+      list.slice(lcd.page, lcd.page + per).forEach((x, i) => {
+        const y = 34 + i * 11;
+        txt(g, shortId(x), 4, y, 10, CONST[x.c].c, 'left', true);
+        txt(g, deg(x.el), 46, y, 10, '#ccc', 'right'); txt(g, deg(x.az), 72, y, 10, '#ccc', 'right');
+        cnoBar(g, 80, y + 1, 90, 8, x); txt(g, String(x.cno), 192, y, 10, '#eee', 'right');
+        txt(g, QUAL[x.q], 196, y, 10, x.q >= 4 ? '#ccc' : WARN);
+        txt(g, x.health === 2 ? 'Unhealthy' : ['None', 'Eph', 'Alm'][x.orbit] || 'Other', 258, y, 10, x.health === 2 ? BAD : x.orbit === 1 ? '#ccc' : WARN);
+      });
+      // scroll indicator
+      const n = list.length, vis = Math.min(per, n), top = 33, hgt = bottom() - top;
+      if (n > per) { g.fillStyle = '#333'; g.fillRect(316, top, 3, hgt); g.fillStyle = ORANGE;
+        g.fillRect(316, top + hgt * lcd.page / n, 3, hgt * vis / n); }
+    }},
+  B: { name: 'Signal bar chart, grouped by constellation',
+    keys: () => ['Next', lcd.sort === 'cno' ? 'Group' : 'By C/N0', '', ''],
+    key(k) { if (k === 2) lcd.sort = lcd.sort === 'cno' ? 'id' : 'cno'; },
+    draw(g, s) {
+      header(g, s);
+      // At most 42 bars (7 px each): the strongest 42 are kept, the rest dropped, then sorted for display
+      const list = [...s.tracked].sort(byCno).slice(0, 42).sort(lcd.sort === 'cno' ? byCno : byConst), n = list.length;
+      const x0 = 18, x1 = 316, top = 24, base = 112, pitch = Math.min(14, (x1 - x0) / n), bw = Math.max(3, pitch - 2);
+      // dB-Hz scale
+      [20, 30, 40, 50].forEach(v => { const y = base - v / 50 * (base - top);
+        g.fillStyle = '#222'; g.fillRect(x0, y, x1 - x0, 1); txt(g, String(v), x0 - 2, y - 4, 8, '#666', 'right'); });
+      if (!n) txt(g, 'No satellites tracked', 167, 60, 14, ORANGE, 'center', true);
+      let prev = null;
+      list.forEach((x, i) => {
+        const bx = x0 + i * pitch, h = x.cno / 50 * (base - top), col = band(x.cno);
+        if (x.used) { g.fillStyle = col; g.fillRect(bx, base - h, bw, h); }
+        else { g.strokeStyle = col; g.strokeRect(bx + .5, base - h + .5, bw - 1, h - 1); }
+        g.fillStyle = CONST[x.c].c; g.fillRect(bx, base + 2, bw, 2);           // constellation stripe
+        g.save(); g.translate(bx + bw / 2, base + 6); g.rotate(-Math.PI / 2);   // ID reads bottom to top, ends under the bar
+        g.font = font(8); g.fillStyle = x.health === 2 ? BAD : '#ccc'; g.textAlign = 'right'; g.textBaseline = 'middle'; g.fillText(shortId(x), 0, 0); g.restore();
+        prev = x.c;
+      });
+    }},
+  C: { name: 'Satellite tiles, filter by constellation',
+    keys: () => ['Next', ['All', ...ORDER.split('').map(k => CONST[k].s)][(lcd.filter + 1) % 7], (lcd.np || 1) > 1 ? 'Page ' + (lcd.page + 1) + '/' + lcd.np : '', ''],
+    key(k) { if (k === 2) { lcd.filter = (lcd.filter + 1) % 7; lcd.page = 0; } if (k === 3) lcd.page++; },
+    draw(g, s) {
+      const f = lcd.filter ? ORDER[lcd.filter - 1] : null;
+      const list = s.tracked.filter(x => !f || x.c === f).sort(byConst);
+      header(g, f ? {used: list.filter(x => x.used).length, tracked: list} : s, f ? CONST[f].s : '');
+      const cols = 6, tw = 52, th = 28, rowsFit = Math.floor((bottom() - 22) / (th + 2)), per = cols * rowsFit;
+      const np = pages(list.length, per); lcd.page %= np;
+      list.slice(lcd.page * per, lcd.page * per + per).forEach((x, i) => {
+        const tx = 2 + (i % cols) * (tw + 1), ty = 22 + Math.floor(i / cols) * (th + 2), col = band(x.cno);
+        g.fillStyle = x.used ? '#1d2a1d' : '#141414'; g.fillRect(tx, ty, tw, th);
+        g.strokeStyle = x.health === 2 ? BAD : col; g.lineWidth = x.used ? 2 : 1;
+        g.strokeRect(tx + (x.used ? 1 : .5), ty + (x.used ? 1 : .5), tw - (x.used ? 2 : 1), th - (x.used ? 2 : 1));
+        txt(g, shortId(x), tx + 3, ty + 3, 10, CONST[x.c].c, 'left', true);
+        txt(g, String(x.cno), tx + tw - 3, ty + 2, 12, col, 'right', true);
+        txt(g, x.el === null ? 'no orbit' : x.el + '° ' + x.az + '°', tx + 3, ty + 16, 8, '#999');
+      });
+      lcd.np = np;
+    }},
+};
+function drawLcd(cv, v) {
+  const g = cv.getContext('2d'); g.setTransform(SC, 0, 0, SC, 0, 0);
+  g.fillStyle = BG; g.fillRect(0, 0, W, H);
+  const s = state();
+  if (s.rx) LCD[v].draw(g, s); else noRx(g);
+  iconWindow(g); legend(g, LCD[v].keys());
+}
+function press(v, k) {
+  lcd.lastKey = Date.now();
+  if (!lcd.legend) { lcd.legend = true; return; }      // first press after hiding only shows the legend
+  if (k === 1) { lcd.flash = 'Next → Clock page'; setTimeout(() => lcd.flash = '', 1200); }
+  else { const s = state(); if (s.rx) LCD[v].key(k, s); }
+}
+
+// ---------- web ----------
+const web = {sort: ['cno', -1], filter: new Set(ORDER), predicted: false, sel: null};
+const COLS = [ // [key, heading, value fn, numeric, title]
+  ['c', 'Constellation', x => `<span style="color:${CONST[x.c].c}">●</span> ${CONST[x.c].n}`],
+  ['id', 'ID', x => x.id === 255 ? '? (unidentified)' : x.id, true],
+  ['sig', 'Signal', x => x.sig + (x.freqId !== null ? ` (k=${x.freqId})` : '')],
+  ['el', 'Elevation', x => deg(x.el), true],
+  ['az', 'Azimuth', x => deg(x.az), true],
+  ['cno', 'C/N0 (dB-Hz)', x => `${x.cno} <span class="cbar" style="width:${x.cno * 2}px;border-color:${band(x.cno)};background:${x.used ? band(x.cno) : 'transparent'}"></span>`, true],
+  ['used', 'Used', x => x.used ? 'Yes' : 'No'],
+  ['q', 'Quality', x => QUAL[x.q]],
+  ['health', 'Health', x => `<span style="color:${x.health === 2 ? BAD : 'inherit'}">${HEALTH[x.health]}</span>`],
+  ['orbit', 'Orbit', x => ORBIT[x.orbit] + (x.eph ? '' : x.alm ? ' (no eph.)' : '')],
+  ['prRes', 'Residual (m)', x => x.prRes === null ? '–' : x.prRes.toFixed(1), true],
+  ['corr', 'Corrections', x => CORR[x.corr]],
+  ['iono', 'Iono model', x => x.iono],
+  ['auth', 'OSNMA', x => x.auth || '–'],
+];
+function sortList(list) {
+  const [k, d] = web.sort;
+  return [...list].sort((a, b) => {
+    const av = k === 'c' ? ORDER.indexOf(a.c) : a[k], bv = k === 'c' ? ORDER.indexOf(b.c) : b[k];
+    if (av === bv) return byConst(a, b);
+    if (av === null) return 1; if (bv === null) return -1;
+    return (av > bv ? 1 : -1) * d;
+  });
+}
+const chips = s => '<div class="chips">' + ORDER.split('').map(k => {
+  const t = s.tracked.filter(x => x.c === k), u = t.filter(x => x.used).length;
+  return `<span class="chip ${web.filter.has(k) ? '' : 'off'}" data-c="${k}" style="border-color:${CONST[k].c}">${CONST[k].n} ${u}/${t.length}</span>`;
+}).join('') + `<label class="muted" style="margin-left:10px"><input type="checkbox" id="pred" ${web.predicted ? 'checked' : ''}> Include predicted (listed, not tracked)</label></div>`;
+const noRxWeb = '<div class="big" style="color:var(--accent)">No GNSS Receiver</div><p class="muted">Nothing on the serial link since power-up.</p>';
+const keyNote = '<p class="muted">C/N0: green ≥ 35, amber 25–34, red &lt; 25 dB-Hz. Filled = used in the fix, outline = tracked only.</p>';
+function detailTable(x) {
+  if (!x) return '<p class="muted">Click a satellite for every field.</p>';
+  return `<h3 style="color:${CONST[x.c].c}">${CONST[x.c].n} ${x.id === 255 ? '?' : x.id}</h3><table class="detail">` +
+    COLS.slice(2).map(([k, h, f]) => `<tr><th>${h}</th><td>${f(x)}</td></tr>`).join('') +
+    `<tr><th>Ephemeris / almanac</th><td>${x.eph ? 'Yes' : 'No'} / ${x.alm ? 'Yes' : 'No'}</td></tr></table>`;
+}
+const WEB = {
+  A: { name: 'One sortable table, every field', html(s) {
+      const list = sortList((web.predicted ? s.list : s.tracked).filter(x => web.filter.has(x.c)));
+      return `<div class="big">${s.used} <span class="muted">used of</span> ${s.tracked.length} <span class="muted">tracked</span></div>${chips(s)}
+        <div class="scroll" style="margin-top:10px"><table><tr>${COLS.map(([k, h, , num]) =>
+          `<th class="sort ${num ? 'num' : ''}" data-k="${k}">${h}${web.sort[0] === k ? (web.sort[1] > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('')}</tr>
+        ${list.length ? '' : `<tr><td colspan="${COLS.length}" class="big" style="color:var(--accent)">No satellites tracked</td></tr>`}${list.map(x => `<tr class="${x.tracked ? '' : 'dim'} ${x.health === 2 ? 'bad' : ''}">${COLS.map(([k, , f, num]) => `<td class="${num ? 'num' : ''}">${f(x)}</td>`).join('')}</tr>`).join('')}
+        </table></div>${keyNote}`; } },
+  B: { name: 'Bar chart of every satellite + detail panel', html(s) {
+      const list = [...s.tracked].filter(x => web.filter.has(x.c)).sort(byConst);
+      const w = 900, h = 270, top = 22, base = 200, x0 = 34, pitch = Math.min(28, (w - x0 - 4) / Math.max(1, list.length)), bw = pitch - 4;
+      let svg = `<svg viewBox="0 0 ${w} ${h}" style="width:100%;background:#1e1e1e">`;
+      [10, 20, 30, 40, 50].forEach(v => { const y = base - v / 50 * (base - top);
+        svg += `<line x1="${x0}" x2="${w}" y1="${y}" y2="${y}" stroke="#333"/><text x="${x0 - 4}" y="${y + 4}" fill="#888" font-size="11" text-anchor="end">${v}</text>`; });
+      let prev = null;
+      list.forEach((x, i) => {
+        const bx = x0 + 2 + i * pitch, bh = x.cno / 50 * (base - top), col = band(x.cno), sel = web.sel === x.c + x.id;
+        svg += `<g data-sel="${x.c + x.id}" style="cursor:pointer"><title>${CONST[x.c].n} ${x.id === 255 ? '?' : x.id}: ${x.cno} dB-Hz, el ${deg(x.el)}, az ${deg(x.az)}, ${x.used ? 'used' : 'tracked only'}</title>
+          <rect x="${bx - 2}" y="${top}" width="${pitch}" height="${h - top}" fill="${sel ? '#4a3a1a' : 'transparent'}"/>
+          <rect x="${bx + 1}" y="${base - bh + 1}" width="${bw - 2}" height="${bh - 1}" fill="${x.used ? col : 'none'}" stroke="${col}" stroke-width="2"/>
+          <rect x="${bx}" y="${base + 3}" width="${bw}" height="4" fill="${CONST[x.c].c}"/>
+          <text x="${bx + bw / 2}" y="${base + 20}" fill="#ddd" font-size="11" text-anchor="middle">${x.id === 255 ? '?' : x.id}</text></g>`;
+        if (x.c !== prev) svg += x.c === 'S' && prev === 'J' ? `<text x="${bx}" y="${base + 54}" fill="${CONST[x.c].c}" font-size="12" font-weight="bold">${CONST[x.c].s}</text>` : `<text x="${bx}" y="${base + 40}" fill="${CONST[x.c].c}" font-size="12" font-weight="bold">${CONST[x.c].s}</text>`;
+        prev = x.c;
+      });
+      svg += `<text x="4" y="12" fill="#888" font-size="10">dB-Hz</text></svg>`;
+      const selSat = s.list.find(x => x.c + x.id === web.sel);
+      return `<div class="big">${s.used} <span class="muted">used of</span> ${s.tracked.length} <span class="muted">tracked</span></div>${chips(s)}
+        <div class="two" style="margin-top:10px"><div>${svg}${keyNote}</div><div class="panel">${detailTable(selSat)}</div></div>`; } },
+  C: { name: 'One card per constellation', html(s) {
+      const cols = ['id', 'el', 'az', 'cno', 'q', 'orbit', 'prRes'];
+      const C = COLS.filter(c => cols.includes(c[0]));
+      return `<div class="big">${s.used} <span class="muted">used of</span> ${s.tracked.length} <span class="muted">tracked</span></div>
+        <label class="muted"><input type="checkbox" id="pred" ${web.predicted ? 'checked' : ''}> Include predicted (listed, not tracked)</label>
+        <div class="cards" style="margin-top:10px">${ORDER.split('').map(k => {
+          const t = (web.predicted ? s.list : s.tracked).filter(x => x.c === k).sort(byCno), u = t.filter(x => x.used).length;
+          return `<div class="card" style="border-top-color:${CONST[k].c}"><h3 style="color:${CONST[k].c}">${CONST[k].n}
+            <span class="muted">${u} used / ${t.filter(x => x.tracked).length} tracked · ${CONST[k].sig}</span></h3>
+            ${t.length ? `<div class="scroll"><table><tr>${C.map(([, hd, , num]) => `<th class="${num ? 'num' : ''}">${hd}</th>`).join('')}</tr>
+            ${t.map(x => `<tr class="${x.tracked ? '' : 'dim'}" title="Health ${HEALTH[x.health]}, corrections ${CORR[x.corr]}, iono ${x.iono}${x.auth ? ', OSNMA ' + x.auth : ''}">${C.map(([, , f, num]) => `<td class="${num ? 'num' : ''}">${f(x)}</td>`).join('')}</tr>`).join('')}</table></div>`
+            : '<p class="muted">None tracked</p>'}</div>`; }).join('')}</div>${keyNote}`; } },
+};
+
+// ---------- shell ----------
+const KEYS = ['lcd-A', 'lcd-B', 'lcd-C', 'web-A', 'web-B', 'web-C'];
+let variant = new URLSearchParams(location.search).get('variant'); if (!KEYS.includes(variant)) variant = 'lcd-A';
+const label = v => { const [k, l] = v.split('-'); return (k === 'lcd' ? 'LCD ' : 'Web ') + l + ' (' + (k === 'lcd' ? LCD : WEB)[l].name + ')'; };
+function setVariant(v) { variant = v; history.replaceState(null, '', '?variant=' + v); build(); }
+function cycle(d) { setVariant(KEYS[(KEYS.indexOf(variant) + d + KEYS.length) % KEYS.length]); }
+document.getElementById('prev').onclick = () => cycle(-1);
+document.getElementById('next').onclick = () => cycle(1);
+addEventListener('keydown', e => {
+  if (e.target.matches('input,textarea,select,[contenteditable]')) return;
+  if (e.key === 'ArrowLeft') cycle(-1); else if (e.key === 'ArrowRight') cycle(1);
+  else if (variant.startsWith('lcd') && '1234'.includes(e.key)) press(variant.slice(4), +e.key);
+});
+const scenarioSel = () => `<label>Scenario <select id="sc">${SCEN.map(([k, nm]) => `<option value="${k}" ${k === scenario ? 'selected' : ''}>${nm}</option>`).join('')}</select></label>`;
+function build() {
+  const root = document.getElementById('root'); const [kind, v] = variant.split('-');
+  document.getElementById('vlabel').textContent = label(variant);
+  if (kind === 'lcd') {
+    root.innerHTML = `<div class="lcdwrap"><div class="note">LCD ${v}: ${LCD[v].name}. 320 × 170 drawn at ×3. Magenta dashes: the Icon Window.
+      Keys 1–4 (or the buttons) are the Soft Keys; Soft Key 1 is always Next. The legend covers the bottom 30 px for 5 s after a press.
+      Only Tracked satellites are shown on the LCD.</div>
+      <canvas class="lcd" id="cv" width="${W * SC}" height="${H * SC}"></canvas>
+      <div class="keys">${[1, 2, 3, 4].map(k => `<button data-k="${k}">Soft Key ${k}</button>`).join('')}</div>
+      <div class="flash" id="flash"></div>
+      <div class="opts"><label><input type="checkbox" id="ah" ${lcd.autoHide ? 'checked' : ''}> Legend hides after 5 s</label>
+      <label><input type="checkbox" id="iw" ${lcd.showIW ? 'checked' : ''}> Outline the Icon Window</label>${scenarioSel()}</div>
+      <details><summary>State: the simulated NAV-SAT list</summary><pre id="state"></pre></details></div>`;
+    root.querySelectorAll('.keys button').forEach(b => b.onclick = () => press(v, +b.dataset.k));
+    document.getElementById('ah').onchange = e => { lcd.autoHide = e.target.checked; lcd.legend = true; lcd.lastKey = Date.now(); };
+    document.getElementById('iw').onchange = e => lcd.showIW = e.target.checked;
+  } else {
+    root.innerHTML = `<nav class="tabs">${['Sky', 'Azimuth History', 'Receiver', 'Satellites', 'Clock', 'Counter', 'Settings']
+      .map((t, i) => `<span class="tab ${i === 3 ? 'active' : ''}">${t}</span>`).join('')}</nav>
+      <section class="panel"><div class="opts" style="margin-bottom:10px">${scenarioSel()}</div><div id="web"></div></section>`;
+    const box = document.getElementById('web');
+    box.onclick = e => {
+      const th = e.target.closest('th[data-k]'), chip = e.target.closest('.chip'), bar = e.target.closest('[data-sel]');
+      if (th) { const k = th.dataset.k; web.sort = web.sort[0] === k ? [k, -web.sort[1]] : [k, ['cno', 'el', 'prRes'].includes(k) ? -1 : 1]; }
+      if (chip) { const c = chip.dataset.c; web.filter.has(c) ? web.filter.delete(c) : web.filter.add(c); }
+      if (bar) web.sel = web.sel === bar.dataset.sel ? null : bar.dataset.sel;
+      if (e.target.id === 'pred') web.predicted = e.target.checked;
+      if (th || chip || bar || e.target.id === 'pred') render();
+    };
+  }
+  document.getElementById('sc').onchange = e => { scenario = e.target.value; makeSats(); render(); };
+  lcd.lastKey = Date.now(); render();
+}
+function render() {
+  const [kind, v] = variant.split('-');
+  if (kind === 'lcd') {
+    if (lcd.autoHide && lcd.legend && Date.now() - lcd.lastKey > 5000) lcd.legend = false;
+    drawLcd(document.getElementById('cv'), v);
+    document.getElementById('flash').textContent = lcd.flash;
+    const s = state(), pre = document.getElementById('state');
+    if (!document.querySelector('details[open]') || !pre) return;
+    pre.textContent = s.rx ? s.list.map(x => JSON.stringify(x)).join('\n') : '{"rx": false}';
+  } else document.getElementById('web').innerHTML = WEB[v].html(state());
+}
+makeSats();
+setInterval(() => { if (variant.startsWith('web') && !document.querySelector('select:focus')) render(); }, 1000);
+setInterval(() => { if (variant.startsWith('lcd')) render(); }, 100);
+build();
+</script>
+<script src="prototype_embed.js"></script>
+</body>
+</html>

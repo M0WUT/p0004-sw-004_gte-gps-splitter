@@ -1,0 +1,492 @@
+<!doctype html>
+<!--
+  PROTOTYPE: throwaway. Lives on branch prototype/clock-page, never on main.
+  Map ticket "Prototype: Clock page" (#10).
+  Round 2: a Primary clock and a Secondary clock, each with its own UTC offset. Secondary clock size
+  picks the LCD layout: Big = equal rows, Small = the Secondary clock on a line under the Primary.
+  Every clock is HH:MM large with small seconds, except Nixie, where every digit has the same tube. Variants (?variant= or the floating bar):
+  lcd-tube, lcd-top, lcd-bare, web — the three LCD variants differ only in the Nixie style,
+  which is the open question; with another Clock font they look the same.
+  Open by double-clicking; no server.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PROTOTYPE Clock page</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
+<style>
+:root{--bg:#666;--accent:#e1970c;--fg:#fff}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:Arial,sans-serif;margin:0;padding-bottom:80px}
+main{margin:16px}
+.tabs{display:flex;flex-wrap:wrap;gap:5px;border-bottom:2px solid var(--accent)}
+.tab{padding:12px 20px;background:#555;color:#fff;border:1px solid #888;font-size:1rem}
+.tab.active{background:var(--accent);border-color:var(--accent);font-weight:bold}
+.panel{border:1px solid #888;padding:15px}
+.muted{color:#ddd;font-size:13px}
+.lcdwrap{display:flex;flex-direction:column;align-items:center;gap:10px}
+canvas.lcd{image-rendering:pixelated;border:6px solid #222;border-radius:6px;background:#080808;max-width:100%}
+.keys{display:flex;gap:6px}
+.keys button{width:234px;max-width:23vw;padding:10px;background:#333;color:#eee;border:1px solid #999;border-radius:4px;cursor:pointer}
+.opts{display:flex;flex-wrap:wrap;gap:14px;align-items:center;font-size:14px}
+.flash{height:1.2em;color:var(--accent);font-weight:bold}
+.note{max-width:960px;font-size:14px;background:#555;padding:8px 12px;border-left:4px solid var(--accent)}
+.knobs{max-width:960px;width:100%;font-size:14px;background:#444;padding:8px 12px;border:1px dashed #aaa;margin-bottom:6px}
+.cards{display:grid;gap:16px;margin-top:12px}
+.card{background:#1e1e1e;border:1px solid #888;border-radius:6px;padding:14px 18px;min-width:0}
+.card h3{margin:0 0 8px;font-size:1rem;color:#ccc;font-weight:normal}
+.card h3 b{color:#fff;font-size:1.3rem;margin-right:8px}
+.card canvas{width:100%;display:block}
+.meta{display:flex;justify-content:space-between;color:#bbb;font-size:14px;margin-top:8px}
+.badge{display:inline-block;padding:2px 8px;border-radius:10px;font-size:12px;font-weight:bold}
+#switcher{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:10px;
+ background:#fff;color:#000;border-radius:999px;padding:6px 10px;box-shadow:0 4px 16px rgba(0,0,0,.5);font:bold 14px system-ui;z-index:9}
+#switcher button{border:0;background:#000;color:#fff;border-radius:999px;width:32px;height:32px;cursor:pointer;font-size:16px}
+#switcher span{min-width:340px;text-align:center}
+</style>
+</head>
+<body>
+<main id="root"></main>
+<div id="switcher"><button id="prev">&larr;</button><span id="vlabel"></span><button id="next">&rarr;</button></div>
+<script>
+"use strict";
+// ---------- Config Parameters (decided in round 1, except where marked) ----------
+const cfg = {
+  showPrimary: true, showSecondary: true,
+  primaryOffset: 0, primaryAutoBst: true,      // GTE Core's (Linked); default 0 and off in firmware
+  secondaryOffset: 0, secondaryAutoBst: false,  // this Application's; default 0 and off
+  secondarySize: 'big',                         // big: equal rows; small: a line under the Primary clock
+  hour12: false,
+  blinkSeparators: false,
+  nixieScrollEvery: 1,                         // minutes, 0 = off; runs when minute-of-hour % X == 0                      // ':' on for the first half of each second, off for the second
+  font: 'seg7',                                 // default | seg7 | nixie
+  col: {default: {primary: '#ffffff', secondary: '#6fe3ff'}, seg7: {primary: '#ff3b1f', secondary: '#39ff6a'}, nixie: '#ff7a1a'},
+  ghost: true, slant: true,                     // Seven Segment only; Config Parameters, default true
+  nixie: 'tube',                                // set by the variant: tube | top | bare (open question)
+  // prototype-only
+  when: 'summer', source: 'gnss', date: true,
+};
+let shift = 0;   // ms added to the real clock
+function setWhen(w) {
+  cfg.when = w; const now = Date.now(), d = new Date(now);
+  const tod = now - Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+  if (w === 'now') shift = 0;
+  else if (w === 'summer') shift = Date.UTC(2026, 6, 15) + tod - now;
+  else if (w === 'pm') shift = Date.UTC(2026, 6, 15, 21, 47) - now;
+  else if (w === 'minute') shift = Date.UTC(2026, 6, 15, 13, 59, 57) - now;   // 3 s before a new minute (and hour)
+}
+function lastSunday(y, m) { const d = new Date(Date.UTC(y, m + 1, 0)); return Date.UTC(y, m, d.getUTCDate() - d.getUTCDay(), 1); }
+function isBst(t) { const y = new Date(t).getUTCFullYear(); return t >= lastSunday(y, 2) && t < lastSunday(y, 9); }
+const offMin = (o, auto, t) => auto ? (isBst(t) ? 60 : 0) : +o;
+function offLabel(o, auto, t) {
+  if (auto) return isBst(t) ? 'BST' : 'GMT';
+  const m = +o; if (!m) return 'UTC';
+  return 'UTC' + (m < 0 ? '−' : '+') + Math.floor(Math.abs(m) / 60) + (Math.abs(m) % 60 ? ':' + String(Math.abs(m) % 60).padStart(2, '0') : '');
+}
+const p2 = n => String(n).padStart(2, '0');
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], MONS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+// The clocks to show, Primary first. Each: label, hms ("HH:MM:SS", leading blank in 12 h), ampm, date, kind.
+function clocks() {
+  const t = Date.now() + shift, none = cfg.source === 'none';
+  const mk = (kind, o, auto) => { const d = new Date(t + offMin(o, auto, t) * 60000); let hh = d.getUTCHours(), ap = '';
+    if (cfg.hour12) { ap = hh < 12 ? 'AM' : 'PM'; hh = hh % 12 || 12; }
+    const hs = cfg.hour12 ? String(hh).padStart(2, ' ') : p2(hh);
+    return {kind, label: offLabel(o, auto, t), off: offMin(o, auto, t), ampm: none ? '' : ap,
+      hms: none ? '--:--:--' : hs + ':' + p2(d.getUTCMinutes()) + ':' + p2(d.getUTCSeconds()),
+      date: none ? '' : DAYS[d.getUTCDay()] + ' ' + d.getUTCDate() + ' ' + MONS[d.getUTCMonth()] + ' ' + d.getUTCFullYear()}; };
+  const p = mk('primary', cfg.primaryOffset, cfg.primaryAutoBst), s = mk('secondary', cfg.secondaryOffset, cfg.secondaryAutoBst);
+  if (cfg.showPrimary && cfg.showSecondary && p.off === s.off) return [p];   // same time: one clock, Primary colour
+  return [cfg.showPrimary && p, cfg.showSecondary && s].filter(Boolean);
+}
+const sepOn = () => !cfg.blinkSeparators || (Date.now() + shift) % 1000 < 500;   // firmware: PPS edge + 500 ms
+const srcText = () => ({gnss: 'GNSS', ntp: 'NTP', none: 'No time source'})[cfg.source];
+const SAT = '\uf7bf', FA = px => `900 ${px}px "Font Awesome 6 Free"`;   // fa-satellite (solid, free)
+document.fonts && document.fonts.load(FA(12), SAT);
+const srcCol = () => ({gnss: '#4caf50', ntp: '#ffb300', none: '#e53935'})[cfg.source];
+
+// ---------- Seven Segment ----------
+const DW = 0.5, TH = 0.12, SP = 0.12, CW = 0.2, SLANT = 0.1;
+const SEG = {'0':'abcdef','1':'bc','2':'abged','3':'abgcd','4':'fgbc','5':'afgcd','6':'afgedc','7':'abc','8':'abcdefg','9':'abcdfg','-':'g',' ':''};
+const cw = ch => ch === ':' ? CW : DW;
+function m7(s, h) { let w = 0; for (const ch of s) w += cw(ch); return (w + SP * (s.length - 1) + (cfg.slant ? SLANT : 0)) * h; }
+function ghostCol(c) { const n = parseInt(c.slice(1), 16); return `rgba(${n >> 16},${n >> 8 & 255},${n & 255},0.1)`; }
+function seg7(g, s, x, y, h, col) {
+  const t = TH * h, gap = t * 0.12, k = cfg.slant ? SLANT : 0;
+  const P = (px, py) => [px + (y + h - py) * k, py];
+  const poly = pts => { g.beginPath(); pts.forEach(([a, b], i) => { const [u, v] = P(a, b); i ? g.lineTo(u, v) : g.moveTo(u, v); }); g.closePath(); g.fill(); };
+  const H = (yc, xa, xb) => poly([[xa + gap, yc], [xa + gap + t / 2, yc - t / 2], [xb - gap - t / 2, yc - t / 2], [xb - gap, yc], [xb - gap - t / 2, yc + t / 2], [xa + gap + t / 2, yc + t / 2]]);
+  const V = (xc, ya, yb) => poly([[xc, ya + gap], [xc + t / 2, ya + gap + t / 2], [xc + t / 2, yb - gap - t / 2], [xc, yb - gap], [xc - t / 2, yb - gap - t / 2], [xc - t / 2, ya + gap + t / 2]]);
+  let cx = x;
+  for (const ch of s) {
+    const w = cw(ch) * h;
+    if (ch === ':') { if (!sepOn() && !cfg.ghost) { cx += w + SP * h; continue; } g.fillStyle = sepOn() ? col : ghostCol(col);
+      for (const fy of [0.3, 0.7]) poly([[cx + w / 2 - t / 2, y + h * fy - t / 2], [cx + w / 2 + t / 2, y + h * fy - t / 2], [cx + w / 2 + t / 2, y + h * fy + t / 2], [cx + w / 2 - t / 2, y + h * fy + t / 2]]);
+    } else {
+      const L = cx + t / 2, R = cx + w - t / 2, T = y + t / 2, M = y + h / 2, B = y + h - t / 2, on = SEG[ch] || '';
+      const segs = {a: () => H(T, L, R), b: () => V(R, T, M), c: () => V(R, M, B), d: () => H(B, L, R), e: () => V(L, M, B), f: () => V(L, T, M), g: () => H(M, L, R)};
+      for (const [n, f] of Object.entries(segs)) { if (on.includes(n)) { g.fillStyle = col; f(); } else if (cfg.ghost) { g.fillStyle = ghostCol(col); f(); } }
+    }
+    cx += w + SP * h;
+  }
+}
+
+// ---------- Default: Montserrat (GTE Core's font) as large as fits, each digit in a fixed cell ----------
+const MCTX = document.createElement('canvas').getContext('2d');
+const DF = h => `600 ${(h / 0.72).toFixed(2)}px Montserrat, "Segoe UI", Arial, sans-serif`;
+function cellsDef(h) { MCTX.font = DF(h); return {d: Math.max(...'0123456789'.split('').map(c => MCTX.measureText(c).width)), c: MCTX.measureText(':').width * 1.2}; }
+function mDef(s, h) { const k = cellsDef(h); let w = 0; for (const ch of s) w += ch === ':' ? k.c : k.d; return w; }
+function drawDef(g, s, x, y, h, col) {
+  const k = cellsDef(h); g.font = DF(h); g.fillStyle = col; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+  let cx = x; for (const ch of s) { const w = ch === ':' ? k.c : k.d; if (ch !== ':' || sepOn()) g.fillText(ch, cx + w / 2, y + h); cx += w; }
+}
+
+// ---------- Nixie: bent-wire numerals (one stroke of uniform width, like the real cathodes) ----------
+// Each digit is a path in a unit box: x 0..1, y 0..1 (down). Shapes after the IN-14 / IN-12 cathodes.
+const WIRE = {
+  '0': p => p.ellipse(.5, .5, .46, .5, 0, 0, 2 * Math.PI),
+  '1': p => { p.moveTo(.3, .14); p.lineTo(.58, 0); p.lineTo(.58, 1); },
+  '2': p => { p.moveTo(.06, .24); p.ellipse(.5, .26, .44, .26, 0, Math.PI * 1.05, Math.PI * 2.2); p.lineTo(.02, 1); p.lineTo(1, 1); },
+  '3': p => { p.moveTo(.06, 0); p.lineTo(.94, 0); p.lineTo(.42, .4); p.ellipse(.5, .69, .46, .31, 0, -1.8, Math.PI * .88); },
+  '4': p => { p.moveTo(.74, 1); p.lineTo(.74, 0); p.lineTo(0, .7); p.lineTo(1, .7); },
+  '5': p => { p.moveTo(.92, 0); p.lineTo(.16, 0); p.lineTo(.09, .44); p.ellipse(.5, .68, .46, .32, 0, -2.55, Math.PI * .88); },
+  '6': p => { p.moveTo(.82, 0); p.quadraticCurveTo(.05, .12, .05, .68); p.ellipse(.5, .68, .45, .32, 0, Math.PI, Math.PI * 3); },
+  '7': p => { p.moveTo(0, 0); p.lineTo(1, 0); p.lineTo(.32, 1); },
+  '8': p => { p.ellipse(.5, .23, .37, .23, 0, 0, 2 * Math.PI); p.moveTo(.96, .71); p.ellipse(.5, .71, .46, .29, 0, 0, 2 * Math.PI); },
+  '9': p => { p.moveTo(.18, 1); p.quadraticCurveTo(.95, .88, .95, .32); p.ellipse(.5, .32, .45, .32, 0, 0, Math.PI * 2); },
+};
+const STACK = '1234567890';   // unlit cathodes, all visible behind the lit one
+const NX = {tube: {tw: .56, tg: .05}, top: {tw: .66, tg: .03}, bare: {tw: .44, tg: .06}}, NCW = 0.2;
+function mNix(s, h) { const n = NX[cfg.nixie]; let w = 0; for (const ch of s) w += ch === ':' ? NCW : n.tw; return (w + n.tg * (s.length - 1)) * h; }
+function mix(c, t) { const n = parseInt(c.slice(1), 16), f = v => Math.round(v + (255 - v) * t); return `rgb(${f(n >> 16)},${f(n >> 8 & 255)},${f(n & 255)})`; }
+// Side-view glass envelope: exhaust pip on top of the dome, a highlight streak down the glass,
+// and the darker base seal at the bottom. Leaves the body as the clip region.
+// One continuous outline: flat base, straight sides, a round dome, and the exhaust tip rising out of the
+// top of the dome with concave flanks to a narrow, rounded end (where the glass was sealed off).
+function envPath(g, x, y, w, h) {
+  const th = h * .07, rx = w / 2, ry = w * .5, cx0 = x + w / 2, by = y + th, cy0 = by + ry;
+  const tb = w * .13, nw = w * .028, d = Math.asin(tb / rx), ay = cy0 - ry * Math.cos(d), r0 = w * .05;
+  g.beginPath(); g.moveTo(x + r0, y + h); g.quadraticCurveTo(x, y + h, x, y + h - r0); g.lineTo(x, cy0);
+  g.ellipse(cx0, cy0, rx, ry, 0, Math.PI, 1.5 * Math.PI - d);
+  g.bezierCurveTo(cx0 - tb * .45, ay - th * .05, cx0 - nw, ay - th * .35, cx0 - nw, y + nw);   // concave left flank
+  g.arc(cx0, y + nw, nw, Math.PI, 0);                                                        // rounded tip
+  g.bezierCurveTo(cx0 + nw, ay - th * .35, cx0 + tb * .45, ay - th * .05, cx0 + tb, ay);      // right flank
+  g.ellipse(cx0, cy0, rx, ry, 0, 1.5 * Math.PI + d, 2 * Math.PI);
+  g.lineTo(x + w, y + h - r0); g.quadraticCurveTo(x + w, y + h, x + w - r0, y + h); g.closePath();
+  return {by, bh: h - th};
+}
+function envelope(g, x, y, w, h) {
+  const lw = Math.max(0.5, h * 0.012);
+  const gr = g.createLinearGradient(x, 0, x + w, 0); gr.addColorStop(0, '#1b1612'); gr.addColorStop(.5, '#0c0a08'); gr.addColorStop(1, '#1b1612');
+  const {by, bh} = envPath(g, x, y, w, h); g.fillStyle = gr; g.fill(); g.strokeStyle = '#4a423b'; g.lineWidth = lw; g.stroke();
+  g.save(); envPath(g, x, y, w, h); g.clip();
+  // base seal
+  g.fillStyle = '#050403'; g.fillRect(x, by + bh * .93, w, bh * .07);
+  g.fillStyle = 'rgba(160,140,120,0.25)'; g.fillRect(x, by + bh * .93, w, Math.max(0.4, h * .006));
+  // highlight streak on the left of the glass, and a glint on the dome
+  const hl = g.createLinearGradient(x + w * .1, 0, x + w * .24, 0); hl.addColorStop(0, 'rgba(255,255,255,0)'); hl.addColorStop(.5, 'rgba(255,255,255,0.07)'); hl.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = hl; g.beginPath(); g.roundRect(x + w * .1, by + bh * .2, w * .14, bh * .64, w * .07); g.fill();
+  g.strokeStyle = 'rgba(255,255,255,0.08)'; g.lineWidth = lw * 1.5; g.beginPath(); g.ellipse(x + w / 2, by + w * .5, w * .38, w * .4, 0, Math.PI * 1.15, Math.PI * 1.45); g.stroke();
+  g.restore();
+  // leave the clip as the glass above the base seal, for the cathodes drawn next
+  g.beginPath(); g.rect(x, y, w, by + bh * .93 - y); g.clip(); envPath(g, x, y, w, h); g.clip();
+}
+function wire(g, d, gx, gy, gw, gh) { g.beginPath(); g.save(); g.translate(gx, gy); g.scale(gw, gh); WIRE[d](g); g.restore(); g.stroke(); }
+// Slot machine: when the Primary clock's minute of the hour divides by "Nixie scroll every" (X), the tubes start
+// scrolling right to left, then stop left to right on the real digit. No counter: minute % X == 0, so it
+// resets every hour (X = 7 runs at :00, :07 ... :56, then :00 again). 0 turns it off.
+const SCROLL_STEP = 50, START_STAGGER = 80, STOP_FIRST = 900, STOP_STAGGER = 150;
+const scrollEnd = n => STOP_FIRST + (n - 1) * STOP_STAGGER;
+function scrollMs() {   // ms into the current minute if this minute scrolls, else -1
+  const X = cfg.nixieScrollEvery; if (!X || cfg.source === 'none') return -1;
+  const t = Date.now() + shift, tp = t + offMin(cfg.primaryOffset, cfg.primaryAutoBst, t) * 60000;
+  return Math.floor(tp / 60000) % 60 % X === 0 ? tp % 60000 : -1;
+}
+function scrollDigit(ch, i, n) {   // tube i of n, counted from the left
+  const ms = scrollMs(); if (ms < 0) return ch;
+  const start = (n - 1 - i) * START_STAGGER, stop = STOP_FIRST + i * STOP_STAGGER;
+  return ms >= start && ms < stop ? String((Math.floor((ms - start) / SCROLL_STEP) + i * 3) % 10) : ch;
+}
+function drawNix(g, s, x, y, h, col) {
+  const n = NX[cfg.nixie], w = n.tw * h, lw = Math.max(0.5, h * 0.022), lit = cfg.source !== 'none'; let cx = x, ti = 0;
+  const nt = s.replace(/:/g, '').length;
+  g.save(); g.lineCap = 'round'; g.lineJoin = 'round';
+  for (const ch of s) {
+    if (ch === ':') {   // two neon indicator bulbs seen end-on: a round glass bulb, the glow a disc on the electrode
+      const on = lit && sepOn(), r = Math.min(NCW * h * .42, h * .075), bx = cx + NCW * h / 2;
+      for (const fy of [0.37, 0.67]) {
+        const by2 = y + h * fy; g.save();
+        const gl = g.createRadialGradient(bx - r * .3, by2 - r * .3, r * .1, bx, by2, r);
+        gl.addColorStop(0, '#221c17'); gl.addColorStop(1, '#100d0b');
+        g.fillStyle = gl; g.strokeStyle = '#4a423b'; g.lineWidth = Math.max(0.4, h * .008);
+        g.beginPath(); g.arc(bx, by2, r, 0, 7); g.fill(); g.stroke();
+        if (on) {   // the glow covers the end of the electrode: brightest in the middle
+          g.shadowColor = col; g.shadowBlur = h * .09;
+          const rg = g.createRadialGradient(bx, by2, 0, bx, by2, r * .9);   // the glow nearly fills the bulb
+          rg.addColorStop(0, mix(col, .55)); rg.addColorStop(.45, mix(col, .15)); rg.addColorStop(.8, col); rg.addColorStop(1, 'rgba(0,0,0,0)');
+          g.fillStyle = rg; g.beginPath(); g.arc(bx, by2, r * .9, 0, 7); g.fill();
+        } else {   // the bare electrode end
+          const dg = g.createRadialGradient(bx, by2, 0, bx, by2, r * .9);   // same size as the glow
+          dg.addColorStop(0, 'rgba(160,140,120,0.32)'); dg.addColorStop(.8, 'rgba(160,140,120,0.22)'); dg.addColorStop(1, 'rgba(160,140,120,0)');
+          g.fillStyle = dg; g.beginPath(); g.arc(bx, by2, r * .9, 0, 7); g.fill();
+        }
+        g.shadowBlur = 0;   // glint on the glass
+        g.strokeStyle = 'rgba(255,255,255,0.12)'; g.lineWidth = Math.max(0.4, h * .008);
+        g.beginPath(); g.arc(bx, by2, r * .75, Math.PI * 1.1, Math.PI * 1.45); g.stroke();
+        g.restore();
+      }
+      cx += (NCW + n.tg) * h; continue;
+    }
+    g.save();
+    if (cfg.nixie === 'tube') {   // side-view tube, IN-14 style: domed top, flat base
+      envelope(g, cx, y, w, h);
+    } else if (cfg.nixie === 'top') {   // top-view tube, IN-12 style: round glass, hex mesh in front
+      const r = w / 2, cy = y + h / 2;
+      const gr = g.createRadialGradient(cx + r, cy, r * .2, cx + r, cy, r); gr.addColorStop(0, '#120e0b'); gr.addColorStop(1, '#1d1814');
+      g.fillStyle = gr; g.beginPath(); g.arc(cx + r, cy, r, 0, 7); g.fill(); g.strokeStyle = '#4a423b'; g.lineWidth = Math.max(0.6, h * 0.02); g.stroke();
+      g.beginPath(); g.arc(cx + r, cy, r * .93, 0, 7); g.clip();
+    }
+    // the glyph box, the same for every style
+    const gh = h * (cfg.nixie === 'top' ? .5 : .56), gw = gh * .56, gx = cx + (w - gw) / 2, gy = y + (h - gh) / 2 + (cfg.nixie === 'tube' ? h * .05 : 0);
+    g.lineWidth = lw; g.strokeStyle = 'rgba(150,130,110,0.13)';
+    STACK.split('').forEach((d, i) => wire(g, d, gx + (i - 4.5) * gw * .012, gy, gw, gh));   // slight depth offset
+    const shown = scrollDigit(ch, ti++, nt);
+    if (lit && WIRE[shown]) {
+      g.shadowColor = col; g.strokeStyle = col; g.shadowBlur = h * 0.2; g.lineWidth = lw * 2.4; wire(g, shown, gx, gy, gw, gh); wire(g, shown, gx, gy, gw, gh);
+      g.shadowBlur = h * 0.05; g.strokeStyle = mix(col, 0.6); g.lineWidth = lw * 0.9; wire(g, shown, gx, gy, gw, gh);
+    }
+    g.shadowBlur = 0;
+    g.restore();
+    cx += w + n.tg * h;
+  }
+  g.restore();
+}
+
+// ---------- the font switch ----------
+const measure = (s, h) => cfg.font === 'nixie' ? mNix(s, h) : cfg.font === 'default' ? mDef(s, h) : m7(s, h);
+function colFor(kind) {
+  if (cfg.font === 'nixie') return cfg.col.nixie;
+  if (cfg.source === 'none') return '#777';
+  return cfg.col[cfg.font][kind];
+}
+function drawTime(g, s, x, y, h, kind) {
+  const col = colFor(kind);
+  if (cfg.font === 'nixie') drawNix(g, s, x, y, h, col); else if (cfg.font === 'default') drawDef(g, s, x, y, h, col); else seg7(g, s, x, y, h, col);
+}
+// HH:MM large, :SS small and bottom-aligned; AM/PM sits above the seconds in 12 h.
+const SS = 0.42, APW = 0.3;
+// AM/PM as glowing text in the Glow colour, no tube of its own. Centred on (x, y), sized px.
+function apGlow(g, ap, x, y, px, align) {
+  if (!ap) return; const col = cfg.col.nixie; g.save();
+  g.font = `bold ${px.toFixed(2)}px Arial, sans-serif`; g.textAlign = align || 'center'; g.textBaseline = 'middle';
+  g.shadowColor = col; g.shadowBlur = px * .7; g.fillStyle = col; g.fillText(ap, x, y);
+  g.shadowBlur = px * .2; g.fillStyle = mix(col, .45); g.fillText(ap, x, y);
+  g.restore();
+}
+const apPx = h => Math.max(9, h * .17);
+function apText(g, c, x, y, px) { if (cfg.font === 'nixie') return apGlow(g, c.ampm, x, y, px, 'left');
+  if (c.ampm) txt(g, c.ampm, x, y - px / 2, px, colFor(c.kind), 'left', true); }
+function bigMinutes(g, c, x, y, h, ap) {
+  if (cfg.font === 'nixie') {   // every digit in the same size of tube, whatever the 12/24 h setting
+    drawTime(g, c.hms, x, y, h, c.kind); const w = mNix(c.hms, h);
+    if (ap === 'right') apGlow(g, c.ampm, x + w + 3, y + h * .55, apPx(h), 'left');
+    else if (ap === 'below') apGlow(g, c.ampm, x + w, y + h + apPx(h) * .9, apPx(h), 'right');
+    return;
+  }
+  const w = measure(c.hms.slice(0, 5), h); drawTime(g, c.hms.slice(0, 5), x, y, h, c.kind);
+  const hs = h * SS, sx = x + w + SP * h; drawTime(g, c.hms.slice(6), sx, y + h - hs, hs, c.kind);
+  if (c.ampm) { const fs = Math.max(8, hs * 0.5); g.font = `bold ${fs}px Montserrat, Arial, sans-serif`; g.fillStyle = cfg.font === 'nixie' ? mix(cfg.col.nixie, .3) : colFor(c.kind);
+    g.textAlign = 'center'; g.textBaseline = 'top'; g.fillText(c.ampm, sx + measure('88', hs) / 2, y + h - hs - fs * 1.25); }
+}
+const bigMinW = h => cfg.font === 'nixie' ? mNix('88:88:88', h)
+  : measure('88:88', h) + SP * h + measure('88', h * SS);
+
+// ---------- LCD drawing (logical 320 x 170) ----------
+const W = 320, H = 170, SC = 3, ORANGE = '#E1970C', BG = '#080808';
+const lcd = {legend: true, lastKey: 0, autoHide: true, showIW: true, flash: ''};
+function txt(g, s, x, y, px, col, align, bold) {
+  g.font = (bold ? 'bold ' : '') + px + 'px Montserrat, Arial, sans-serif'; g.fillStyle = col;
+  g.textAlign = align || 'left'; g.textBaseline = 'top'; g.fillText(s, x, y);
+}
+const BOTTOM = 168;   // the Soft Key Legend covers the bottom 30 px for 5 s after a press (decided)
+function corner(g, label, date) {   // top-left, clear of the Icon Window: x 0..148, y 0..19
+  let x = 2;
+  if (label) { txt(g, label, x, 3, 13, '#fff', 'left', true); g.font = 'bold 13px Arial'; x += g.measureText(label).width + 6; }
+  if (cfg.date && date) { txt(g, date, x, 5, 10, '#aaa'); g.font = '10px Arial'; x += g.measureText(date).width + 6; }
+  if (cfg.source === 'gnss') { g.font = FA(10); g.fillStyle = srcCol(); g.textAlign = 'left'; g.textBaseline = 'top'; g.fillText(SAT, x, 5); }
+  else { g.fillStyle = srcCol(); g.beginPath(); g.arc(x + 3, 10, 3, 0, 7); g.fill(); }
+  if (x < 110) txt(g, srcText(), x + 14, 5, 10, srcCol());
+}
+function empty(g) { txt(g, 'Both clocks are off', 160, 70, 14, '#aaa', 'center', true); txt(g, 'Show Primary clock / Show Secondary clock in Settings', 160, 92, 10, '#777', 'center'); }
+function drawClockPage(g) {
+  const cs = clocks(); if (!cs.length) return empty(g);
+  const [p, s] = cs;
+  if (!s) {   // one clock: label in the corner, as large as fits
+    corner(g, p.label, p.date);
+    const room = BOTTOM - 22, h = Math.floor(Math.min(room - 4, 316 / bigMinW(1))), w = bigMinW(h);
+    bigMinutes(g, p, (320 - w) / 2, 22 + (room - h) / 2, h, 'below'); return;
+  }
+  if (cfg.secondarySize === 'big') {   // equal rows, label column
+    corner(g, '', p.date);
+    const top = 22, rh = (BOTTOM - top) / 2;
+    cs.forEach((c, i) => {
+      // Big: the seconds are full size in every font (otherwise the width is wasted)
+      const y0 = top + i * rh, h = Math.floor(Math.min(rh - 6, 276 / measure('88:88:88', 1))), w = measure('88:88:88', h);
+      // Label column: "UTC+5:30" splits over two lines so it never reaches the tubes; Nixie AM/PM goes under it,
+      // so the tubes keep their size in 12 h.
+      const lines = c.label.length > 3 && c.label.startsWith('UTC') ? ['UTC', c.label.slice(3)] : [c.label];
+      const nx12 = !!c.ampm, n = lines.length + (nx12 ? 1 : 0), ly = y0 + rh / 2 - n * 16 / 2;
+      const room = 318 - w - 2 - 8;   // keep at least 8 px clear of the first tube
+      lines.forEach((l, j) => { let px = 13; g.font = `bold ${px}px Montserrat, Arial, sans-serif`;
+        while (px > 9 && g.measureText(l).width > room) g.font = `bold ${--px}px Montserrat, Arial, sans-serif`;
+        txt(g, l, 2, ly + j * 16 + (13 - px) / 2, px, '#fff', 'left', true); });
+      if (nx12) apText(g, c, 3, ly + lines.length * 16 + 7, 12);
+      drawTime(g, c.hms, 318 - w, y0 + (rh - h) / 2, h, c.kind);
+    });
+  } else {   // Primary large, Secondary on a line below
+    corner(g, p.label, p.date);
+    const room = BOTTOM - 22 - 30, h = Math.floor(Math.min(room - 4, 316 / bigMinW(1))), w = bigMinW(h);
+    bigMinutes(g, p, (320 - w) / 2, 22 + (room - h) / 2, h, 'below');
+    const sh = 22, sw = bigMinW(sh) + (cfg.font === 'nixie' && s.ampm ? 22 : 0), y = BOTTOM - sh - 3;
+    g.font = 'bold 12px Arial'; const lw = g.measureText(s.label).width, x0 = (320 - sw - lw - 8) / 2;
+    txt(g, s.label, x0, y + sh - 12, 12, '#ccc', 'left', true); bigMinutes(g, s, x0 + lw + 8, y, sh, 'right');
+  }
+}
+function iconWindow(g) {
+  g.fillStyle = BG; g.fillRect(150, 0, 170, 20);
+  ['#888', '#888', '#4caf50', ORANGE].forEach((c, i) => { g.fillStyle = c; g.fillRect(304 - i * 18, 4, 12, 12); });
+  // Core's clock-synced slot (24 px): the satellite while GNSS is in charge, "NTP" while NTP is
+  const sx = 220; g.textAlign = 'center'; g.textBaseline = 'middle';
+  if (cfg.source === 'gnss') { g.font = FA(13); g.fillStyle = '#4caf50'; g.fillText(SAT, sx + 12, 10); }
+  else if (cfg.source === 'ntp') { g.font = 'bold 9px Arial'; g.fillStyle = '#ffb300'; g.fillText('NTP', sx + 12, 10); }
+  if (lcd.showIW) { g.strokeStyle = '#f0f'; g.setLineDash([2, 2]); g.lineWidth = 1; g.strokeRect(150.5, .5, 169, 19); g.setLineDash([]); }
+}
+function legend(g, labels) {
+  if (!lcd.legend) return;
+  g.fillStyle = '#161616'; g.fillRect(0, 140, 320, 30); g.fillStyle = ORANGE; g.fillRect(0, 140, 320, 1);
+  labels.forEach((l, i) => { if (i) { g.fillStyle = '#2A2A2A'; g.fillRect(80 * i, 141, 1, 29); } if (l) txt(g, l, 80 * i + 40, 143, 14, ORANGE, 'center'); });
+}
+function drawLcd(cv) {
+  const g = cv.getContext('2d'); g.setTransform(SC, 0, 0, SC, 0, 0); g.fillStyle = BG; g.fillRect(0, 0, W, H);
+  drawClockPage(g); iconWindow(g); legend(g, ['Next', '', '', '']);
+}
+function press(key) {
+  lcd.lastKey = Date.now();
+  if (!lcd.legend) { lcd.legend = true; return; }
+  if (key === 1) { lcd.flash = 'Next → Frequency Counter page'; setTimeout(() => lcd.flash = '', 1200); }
+}
+
+// ---------- web: cards side by side ----------
+function webClock(cv, c, maxH, full) {
+  const dpr = devicePixelRatio || 1, cssW = cv.clientWidth || cv.parentElement.clientWidth;
+  const mw = full ? measure('88:88:88', 1) : bigMinW(1);
+  const h = Math.min(maxH, (cssW - 4) / mw), extra = (cfg.font === 'nixie' || full) && cfg.hour12 ? apPx(h) * 1.8 : 0;
+  cv.width = Math.round(cssW * dpr); cv.height = Math.round((h + 4 + extra) * dpr); cv.style.height = (h + 4 + extra) + 'px';
+  const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (full) { drawTime(g, c.hms, 2, 2, h, c.kind); if (c.ampm) { const px = apPx(h);
+    if (cfg.font === 'nixie') apGlow(g, c.ampm, 2 + measure(c.hms, h), 2 + h + px * .9, px, 'right');
+    else txt(g, c.ampm, 2 + measure(c.hms, h), 2 + h + px * .3, px, colFor(c.kind), 'right', true); } }
+  else bigMinutes(g, c, 2, 2, h, 'below');
+}
+const badge = () => `<span class="badge" style="background:${srcCol()};color:#000">${cfg.source === 'gnss' ? '<i class="fa-solid fa-satellite"></i> ' : ''}${srcText()}</span>`;
+function webHtml() {
+  const cs = clocks();
+  if (!cs.length) return '<p class="muted" style="margin-top:12px">Both clocks are off. Turn on <b>Show Primary clock</b> or <b>Show Secondary clock</b> in Settings.</p>';
+  const cols = cs.length === 1 ? '1fr' : cfg.secondarySize === 'big' ? '1fr 1fr' : '2fr 1fr';
+  return `<div class="cards" style="grid-template-columns:${cols}">${cs.map((c, i) => `<div class="card"><h3><b>${c.label}</b>${c.kind === 'primary' ? 'Primary clock' : 'Secondary clock'}</h3>
+    <canvas data-i="${i}"></canvas><div class="meta"><span>${cfg.date ? c.date : ''}</span>${badge()}</div></div>`).join('')}</div>`;
+}
+
+// ---------- shell ----------
+const VARIANTS = {'lcd-tube': 'LCD, Nixie style: side-view tubes (IN-14) — chosen', 'lcd-top': 'LCD, Nixie style: top-view tubes (IN-12)',
+  'lcd-bare': 'LCD, Nixie style: glow only, no glass', 'web': 'Web page'};
+const KEYS = Object.keys(VARIANTS);
+let variant = new URLSearchParams(location.search).get('variant'); if (!KEYS.includes(variant)) variant = 'lcd-tube';
+function setVariant(v) { variant = v; history.replaceState(null, '', '?variant=' + v); build(); }
+function cycle(d) { setVariant(KEYS[(KEYS.indexOf(variant) + d + KEYS.length) % KEYS.length]); }
+document.getElementById('prev').onclick = () => cycle(-1);
+document.getElementById('next').onclick = () => cycle(1);
+addEventListener('keydown', e => {
+  if (e.target.matches('input,textarea,select,[contenteditable]')) return;
+  if (e.key === 'ArrowLeft') cycle(-1); else if (e.key === 'ArrowRight') cycle(1);
+  else if (variant.startsWith('lcd') && '1234'.includes(e.key)) press(+e.key);
+});
+const sel = (id, lab, cur, opts) => `<label>${lab} <select id="${id}">${opts.map(([v, n]) => `<option value="${v}" ${String(v) === String(cur) ? 'selected' : ''}>${n}</option>`).join('')}</select></label>`;
+const chk = (id, lab, on) => `<label><input type="checkbox" id="${id}" ${on ? 'checked' : ''}> ${lab}</label>`;
+const OFFS = []; for (let m = -720; m <= 840; m += 15) OFFS.push([m, m ? offLabel(m, false, 0) : 'UTC+0']);
+function knobsHtml() {
+  const c = cfg.font === 'nixie' ? `<label>Glow colour <input type="color" id="kcn" value="${cfg.col.nixie}"></label>`
+    : `<label>Primary colour <input type="color" id="kcp" value="${cfg.col[cfg.font].primary}"></label> <label>Secondary colour <input type="color" id="kcs" value="${cfg.col[cfg.font].secondary}"></label>`;
+  return `<div class="knobs opts"><b>Config Parameters:</b> ${chk('kp', 'Show Primary clock', cfg.showPrimary)} ${chk('ks2', 'Show Secondary clock', cfg.showSecondary)}
+    <span>${sel('kpo', 'Primary clock UTC offset', cfg.primaryOffset, OFFS)} ${chk('kpa', 'Primary clock Auto-BST', cfg.primaryAutoBst)} <i class="muted">(GTE Core's, Linked)</i></span>
+    <span>${sel('kso2', 'Secondary clock UTC offset', cfg.secondaryOffset, OFFS)} ${chk('ksa', 'Secondary clock Auto-BST', cfg.secondaryAutoBst)}</span>
+    ${sel('ksz', 'Secondary clock size', cfg.secondarySize, [['big', 'Big'], ['small', 'Small']])}
+    ${sel('kh', 'Hours', cfg.hour12 ? 12 : 24, [[24, '24 h'], [12, '12 h']])} ${chk('kb', 'Blink separators', cfg.blinkSeparators)} ${cfg.font === 'nixie' ? `<label>Nixie scroll every <input type="number" id="kns" min="0" max="60" step="1" value="${cfg.nixieScrollEvery}" style="width:4em"> min (0 = off)</label>` : ''}
+    ${sel('kf', 'Clock font', cfg.font, [['default', 'Default'], ['seg7', 'Seven Segment'], ['nixie', 'Nixie']])} ${c}
+    ${cfg.font === 'seg7' ? chk('kg', 'Unlit segments', cfg.ghost) + ' ' + chk('ksl', 'Slanted', cfg.slant) : ''}</div>
+   <div class="knobs opts"><b>Simulate:</b>
+    ${sel('kw', 'Time', cfg.when, [['now', 'now (December)'], ['summer', '15 July'], ['pm', '15 July, 21:47 UTC'], ['minute', '3 s before 14:00 UTC']])}
+    ${sel('kso', 'GTE\'s clock source', cfg.source, [['gnss', 'GNSS'], ['ntp', 'NTP (no GNSS time)'], ['none', 'none yet']])}
+    ${chk('kd', 'Date (open)', cfg.date)}</div>`;
+}
+function wireKnobs() {
+  const on = (id, f, rebuild) => { const el = document.getElementById(id); if (el) el.onchange = e => { f(e.target); rebuild ? build() : render(); }; };
+  on('kp', t => cfg.showPrimary = t.checked); on('ks2', t => cfg.showSecondary = t.checked);
+  on('kpo', t => cfg.primaryOffset = +t.value); on('kso2', t => cfg.secondaryOffset = +t.value);
+  on('kpa', t => cfg.primaryAutoBst = t.checked, true); on('ksa', t => cfg.secondaryAutoBst = t.checked, true);
+  // While Auto-BST is on, the offset can't be edited (Core refuses it)
+  if (cfg.primaryAutoBst) document.getElementById('kpo').disabled = true;
+  if (cfg.secondaryAutoBst) document.getElementById('kso2').disabled = true;
+  on('ksz', t => cfg.secondarySize = t.value); on('kb', t => cfg.blinkSeparators = t.checked); on('kns', t => cfg.nixieScrollEvery = Math.max(0, Math.min(60, Math.round(+t.value) || 0))); on('kh', t => cfg.hour12 = t.value === '12');
+  on('kf', t => cfg.font = t.value, true);
+  on('kcn', t => cfg.col.nixie = t.value); on('kcp', t => cfg.col[cfg.font].primary = t.value); on('kcs', t => cfg.col[cfg.font].secondary = t.value);
+  on('kg', t => cfg.ghost = t.checked); on('ksl', t => cfg.slant = t.checked);
+  on('kw', t => setWhen(t.value)); on('kso', t => cfg.source = t.value); on('kd', t => cfg.date = t.checked);
+}
+function build() {
+  const root = document.getElementById('root');
+  document.getElementById('vlabel').textContent = VARIANTS[variant];
+  if (variant.startsWith('lcd')) {
+    cfg.nixie = variant.slice(4);
+    root.innerHTML = `<div class="lcdwrap"><div class="note">${VARIANTS[variant]}. 320 × 170 drawn at ×3. Magenta dashes: the Icon Window.
+      The three LCD variants differ only in the Nixie style; pick Clock font = Nixie to compare them.</div>
+      <canvas class="lcd" id="cv" width="${W * SC}" height="${H * SC}"></canvas>
+      <div class="keys">${[1, 2, 3, 4].map(n => `<button data-k="${n}">Soft Key ${n}</button>`).join('')}</div>
+      <div class="flash" id="flash"></div>${knobsHtml()}
+      <div class="opts">${chk('ah', 'Legend hides after 5 s', lcd.autoHide)} ${chk('iw', 'Outline the Icon Window', lcd.showIW)}</div>
+      <div class="muted" id="state"></div></div>`;
+    root.querySelectorAll('.keys button').forEach(b => b.onclick = () => press(+b.dataset.k));
+    document.getElementById('ah').onchange = e => { lcd.autoHide = e.target.checked; lcd.legend = true; lcd.lastKey = Date.now(); };
+    document.getElementById('iw').onchange = e => lcd.showIW = e.target.checked;
+  } else {
+    root.innerHTML = `<nav class="tabs">${['Sky', 'Azimuth History', 'Receiver', 'Satellites', 'Clock', 'Counter', 'Settings']
+      .map((t, i) => `<span class="tab ${i === 4 ? 'active' : ''}">${t}</span>`).join('')}</nav>
+      <section class="panel">${knobsHtml()}<div id="web"></div><div class="muted" id="state" style="margin-top:12px"></div></section>`;
+  }
+  wireKnobs(); lcd.lastKey = Date.now(); render();
+}
+function render() {
+  if (variant.startsWith('lcd')) {
+    if (lcd.autoHide && lcd.legend && Date.now() - lcd.lastKey > 5000) lcd.legend = false;
+    drawLcd(document.getElementById('cv')); document.getElementById('flash').textContent = lcd.flash;
+  } else {
+    document.getElementById('web').innerHTML = webHtml(); const cs = clocks();
+    document.querySelectorAll('#web canvas').forEach(cv => webClock(cv, cs[+cv.dataset.i], 170, cs.length === 2 && cfg.secondarySize === 'big'));
+  }
+  document.getElementById('state').textContent = 'State: UTC ' + new Date(Date.now() + shift).toISOString().slice(0, 19).replace('T', ' ')
+    + ' · clocks shown: ' + (clocks().map(c => `${c.kind} ${c.label} ${c.hms}${c.ampm ? ' ' + c.ampm : ''}`).join(', ') || 'none');
+}
+setWhen(cfg.when);
+let lastSec = -1;
+setInterval(() => {
+  const s = Math.floor((Date.now() + shift) / 500);
+  const sm = cfg.font === 'nixie' ? scrollMs() : -1, scrolling = sm >= 0 && sm < scrollEnd(6) + 100;
+  if (variant.startsWith('lcd')) render(); else if ((s !== lastSec || scrolling) && !document.querySelector('select:focus')) render();
+  lastSec = s;
+}, 40);
+addEventListener('resize', () => render());
+build();
+</script>
+<script src="prototype_embed.js"></script>
+</body>
+</html>

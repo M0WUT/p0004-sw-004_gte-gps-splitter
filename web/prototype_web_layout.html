@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<!--
+  PROTOTYPE, throwaway (wayfinder ticket "Prototype: Layout of the web page at `/`").
+  Four layouts of the Instrument's one web page at `/`, switchable with ?variant= and the
+  floating bar (or the arrow keys). Each section is the settled web variant of its page
+  prototype, shown in an <iframe> (prototype_embed.js hides that prototype's own knobs).
+  ?phone=1 shows the page in a 390 px wide frame. ?rx=none simulates No GNSS Receiver,
+  and ?norx=each|collapse picks how the page shows it.
+  Open the file directly in a browser; it needs the six prototype_*.html files beside it.
+-->
+<title>PROTOTYPE web page layout</title>
+<style>
+:root{--bg:#666;--accent:#e1970c;--fg:#fff}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:Arial,sans-serif;margin:0;padding-bottom:90px}
+a{color:#fff}
+/* GTE Core's standard top bar (GTE.bar() in /gte.js) */
+.gte-bar{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;background:#444;color:#fff;padding:10px 16px;border-bottom:2px solid #e1970c}
+.gte-bar .gte-name{font-weight:bold;font-size:1.2rem;margin-right:auto}
+.gte-bar .gte-active{background:#e1970c;color:#000;padding:4px 10px;border-radius:4px;font-weight:bold;text-decoration:none}
+main{margin:16px;max-width:1400px}
+h2{margin:0 0 12px;font-size:1.4em}
+section.sec{border:1px solid #888;padding:15px;margin-bottom:16px;background:#666;scroll-margin-top:60px}
+section.sec h2 a{color:inherit;text-decoration:none}
+iframe{border:0;width:100%;display:block;height:300px;background:transparent}
+/* A: one scrolling page */
+.jump{position:sticky;top:0;z-index:5;background:#555;display:flex;gap:4px 16px;flex-wrap:wrap;padding:8px 16px;border-bottom:1px solid #888;font-size:14px}
+.jump a{white-space:nowrap}
+/* B, D: Core-style tabs, as on /config */
+.tabs{display:flex;flex-wrap:wrap;gap:5px;border-bottom:2px solid var(--accent)}
+.tab{padding:12px 20px;background:#555;color:#fff;border:1px solid #888;font-size:1rem;cursor:pointer;text-decoration:none}
+.tab.active{background:var(--accent);border-color:var(--accent);font-weight:bold}
+.tabs.scroll{flex-wrap:nowrap;overflow-x:auto}
+.tabs.scroll .tab{white-space:nowrap}
+.tabpanel{border:1px solid #888;border-top:0;padding:15px}
+/* C: dashboard grid */
+.dash{display:grid;gap:16px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.dash .wide{grid-column:1 / -1}
+.dash section.sec{margin:0}
+@media(max-width:900px){.dash{grid-template-columns:minmax(0,1fr)}}
+.pick{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px;font-size:14px;align-items:center}
+.pick label{background:#555;border:1px solid #888;border-radius:999px;padding:4px 12px;cursor:pointer}
+/* D: grouped tabs, sections two-up inside a group */
+.two{display:grid;gap:16px;grid-template-columns:repeat(2,minmax(0,1fr))}
+@media(max-width:900px){.two{grid-template-columns:minmax(0,1fr)}}
+.two section.sec{margin:0}
+/* No GNSS Receiver, collapsed */
+.norx{border:2px solid #a00;background:#5a3a3a;padding:14px 16px;margin-bottom:16px}
+.norx b{font-size:1.2rem}
+.muted{color:#ddd;font-size:13px}
+/* prototype chrome: not part of the design */
+.proto{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:8px 12px;
+ background:#fff;color:#000;border-radius:18px;padding:6px 12px;box-shadow:0 4px 16px rgba(0,0,0,.5);font:bold 14px system-ui;z-index:99;max-width:calc(100vw - 16px)}
+.proto button{border:0;background:#000;color:#fff;border-radius:999px;width:32px;height:32px;cursor:pointer;font-size:16px}
+.proto select{font:inherit;font-weight:normal}
+.proto label{font-weight:normal}
+.phone{display:flex;justify-content:center;padding:16px}
+.phone iframe{width:390px;height:780px;border:10px solid #111;border-radius:24px;background:var(--bg)}
+</style>
+</head>
+<body>
+<div id="page"></div>
+<div class="proto" id="proto">
+  <button id="prev">&larr;</button><span id="vlabel"></span><button id="next">&rarr;</button>
+  <label>Scenario <select id="rx"><option value="ok">GNSS Receiver present</option><option value="none">No GNSS Receiver</option></select></label>
+  <label>No receiver shows <select id="norx"><option value="each">each section's own state</option><option value="collapse">one notice, GNSS sections hidden</option></select></label>
+  <label><input type="checkbox" id="phone"> Phone width</label>
+</div>
+<script>
+"use strict";
+// The six sections, each the settled web variant of its page prototype.
+const SECTIONS = [
+  {id: 'sky', name: 'Sky Plot', file: 'prototype_sky_plot.html', v: 'web-A', gnss: true},
+  {id: 'azimuth', name: 'Azimuth History', file: 'prototype_azimuth_history.html', v: 'web-A', gnss: true},
+  {id: 'receiver', name: 'Receiver details', file: 'prototype_receiver_details.html', v: 'web-B', gnss: true},
+  {id: 'satellites', name: 'Satellites', file: 'prototype_satellite_breakdown.html', v: 'web-A', gnss: true},
+  {id: 'clock', name: 'Clock', file: 'prototype_clock.html', v: 'web', gnss: false},
+  {id: 'counter', name: 'Frequency Counter', file: 'prototype_frequency_counter.html', v: 'web-A', gnss: false},
+];
+const byId = Object.fromEntries(SECTIONS.map(s => [s.id, s]));
+const VARIANTS = {
+  A: 'One scrolling page, every section, sticky jump links',
+  B: 'Tabs, one per page (as the LCD carousel)',
+  C: 'Dashboard grid, every section at once, pick which to show',
+  D: 'Three grouped tabs: Sky / Satellites / Time & frequency',
+};
+const KEYS = Object.keys(VARIANTS);
+const q = new URLSearchParams(location.search);
+const state = {
+  variant: KEYS.includes(q.get('variant')) ? q.get('variant') : 'A',
+  rx: q.get('rx') === 'none' ? 'none' : 'ok',
+  norx: q.get('norx') === 'collapse' ? 'collapse' : 'each',
+  phone: q.get('phone') === '1',
+  tab: location.hash.slice(1),
+};
+const embedded = q.get('inner') === '1';   // the copy shown inside the phone frame
+if (embedded) document.getElementById('proto').remove();
+
+function url(extra) {
+  const p = new URLSearchParams({variant: state.variant, rx: state.rx, norx: state.norx, ...extra});
+  return '?' + p;
+}
+function save() { if (!embedded) history.replaceState(null, '', url(state.phone ? {phone: 1} : {}) + (state.tab ? '#' + state.tab : '')); }
+
+// ---------- sections ----------
+const noRx = () => state.rx === 'none';
+const hidden = s => noRx() && state.norx === 'collapse' && s.gnss;
+function frame(s) {
+  const p = new URLSearchParams({variant: s.v, embed: s.id});
+  if (noRx()) { if (s.id === 'counter') p.set('pps', 'nopps'); else p.set('sc', 'norx'); }
+  return `<iframe data-id="${s.id}" src="${s.file}?${p}" title="${s.name}"></iframe>`;
+}
+const section = (s, cls = '') => hidden(s) ? '' :
+  `<section class="sec ${cls}" id="${s.id}"><h2><a href="#${s.id}">${s.name}</a></h2>${frame(s)}</section>`;
+function norxNotice() {
+  if (!noRx() || state.norx !== 'collapse') return '';
+  return `<div class="norx"><b>No GNSS Receiver</b><div>Nothing has answered on the GNSS serial link (UART4) since start-up,
+    so the Sky Plot, Azimuth History, Receiver details and Satellites are hidden. The Clock runs from NTP and the
+    Frequency Counter has no PPS. <span class="muted">Warning 1904 GNSS Receiver lost.</span></div></div>`;
+}
+addEventListener('message', e => {
+  if (!e.data || !e.data.embed) return;
+  document.querySelectorAll(`iframe[data-id="${e.data.embed}"]`).forEach(f => f.style.height = Math.ceil(e.data.h + 4) + 'px');
+});
+
+// ---------- variants ----------
+function bar() {
+  const w = noRx() ? `<a class="gte-active" href="#">1 Warning</a>` : `<a href="#">0 Warnings</a>`;
+  return `<header class="gte-bar"><span class="gte-name">GTE GPS Splitter</span>${w}<a href="#">Settings</a></header>`;
+}
+const RENDER = {
+  A() {
+    const shown = SECTIONS.filter(s => !hidden(s));
+    return bar() + `<nav class="jump">${shown.map(s => `<a href="#${s.id}">${s.name}</a>`).join('')}</nav>
+      <main>${norxNotice()}${shown.map(s => section(s)).join('')}</main>`;
+  },
+  B() {
+    const shown = SECTIONS.filter(s => !hidden(s));
+    if (!byId[state.tab] || hidden(byId[state.tab])) state.tab = shown[0].id;
+    return bar() + `<main>${norxNotice()}<nav class="tabs scroll">${shown.map(s =>
+      `<a class="tab ${s.id === state.tab ? 'active' : ''}" data-tab="${s.id}">${s.name}</a>`).join('')}</nav>
+      <div class="tabpanel">${frame(byId[state.tab])}</div>
+      <p class="muted">Only the open tab's section is loaded and polled: GTE.api() makes one request at a time.</p></main>`;
+  },
+  C() {
+    let pick; try { pick = JSON.parse(localStorage.getItem('protoLayoutPick')); } catch (e) {}
+    pick = pick || Object.fromEntries(SECTIONS.map(s => [s.id, true]));
+    const wide = {satellites: 1, receiver: 1};
+    const order = ['clock', 'counter', 'sky', 'azimuth', 'receiver', 'satellites'];
+    return bar() + `<main>${norxNotice()}<div class="pick"><b>Show:</b>${SECTIONS.filter(s => !hidden(s)).map(s =>
+      `<label><input type="checkbox" data-pick="${s.id}" ${pick[s.id] ? 'checked' : ''}> ${s.name}</label>`).join('')}
+      <span class="muted">remembered in this browser</span></div>
+      <div class="dash">${order.map(id => byId[id]).filter(s => pick[s.id]).map(s => section(s, wide[s.id] ? 'wide' : '')).join('')}</div></main>`;
+  },
+  D() {
+    const groups = [
+      {id: 'sky', name: 'Sky', ids: ['sky', 'azimuth']},
+      {id: 'sats', name: 'Satellites & receiver', ids: ['receiver', 'satellites']},
+      {id: 'time', name: 'Time & frequency', ids: ['clock', 'counter']},
+    ].map(g => ({...g, ids: g.ids.filter(i => !hidden(byId[i]))})).filter(g => g.ids.length);
+    if (!groups.some(g => g.id === state.tab)) state.tab = groups[0].id;
+    const g = groups.find(g => g.id === state.tab);
+    const body = g.id === 'sats' ? g.ids.map(i => section(byId[i])).join('')
+      : `<div class="two">${g.ids.map(i => section(byId[i])).join('')}</div>`;
+    return bar() + `<main>${norxNotice()}<nav class="tabs">${groups.map(x =>
+      `<a class="tab ${x.id === state.tab ? 'active' : ''}" data-tab="${x.id}">${x.name}</a>`).join('')}</nav>
+      <div class="tabpanel">${body}</div></main>`;
+  },
+};
+
+function build() {
+  const page = document.getElementById('page');
+  if (!embedded) {
+    document.getElementById('vlabel').textContent = state.variant + ' (' + VARIANTS[state.variant] + ')';
+    document.getElementById('rx').value = state.rx;
+    document.getElementById('norx').value = state.norx;
+    document.getElementById('norx').disabled = !noRx();
+    document.getElementById('phone').checked = state.phone;
+  }
+  save();
+  if (state.phone && !embedded) {
+    page.innerHTML = `<div class="phone"><iframe src="${url({inner: 1})}" title="phone"></iframe></div>`;
+    return;
+  }
+  page.innerHTML = RENDER[state.variant]();
+  page.querySelectorAll('[data-tab]').forEach(t => t.onclick = () => { state.tab = t.dataset.tab; build(); });
+  page.querySelectorAll('[data-pick]').forEach(c => c.onchange = () => {
+    const pick = Object.fromEntries([...page.querySelectorAll('[data-pick]')].map(x => [x.dataset.pick, x.checked]));
+    try { localStorage.setItem('protoLayoutPick', JSON.stringify(pick)); } catch (e) {}
+    build();
+  });
+}
+function cycle(d) { state.variant = KEYS[(KEYS.indexOf(state.variant) + d + KEYS.length) % KEYS.length]; state.tab = ''; build(); }
+if (!embedded) {
+  document.getElementById('prev').onclick = () => cycle(-1);
+  document.getElementById('next').onclick = () => cycle(1);
+  document.getElementById('rx').onchange = e => { state.rx = e.target.value; build(); };
+  document.getElementById('norx').onchange = e => { state.norx = e.target.value; build(); };
+  document.getElementById('phone').onchange = e => { state.phone = e.target.checked; build(); };
+  addEventListener('keydown', e => {
+    if (e.target.matches('input,textarea,select,[contenteditable]')) return;
+    if (e.key === 'ArrowLeft') cycle(-1); else if (e.key === 'ArrowRight') cycle(1);
+  });
+}
+build();
+</script>
+</body>
+</html>
