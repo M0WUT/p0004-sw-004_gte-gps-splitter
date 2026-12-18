@@ -27,3 +27,13 @@ git config core.hooksPath core/.githooks
 ```
 
 A whole run by hand, from this repo's root: `hardware_tests/.venv/bin/pytest core/hardware_tests hardware_tests`.
+
+## Releasing
+
+A Release is always a GitHub Release made by GTE Core's release script, never just a pushed tag: GTEs look for Releases, not tags. Commit through the pre-commit hook, tag the commit `vMAJOR.MINOR.PATCH`, push the commit and the tag, then, from this repo's root:
+
+```sh
+python3 core/scripts/release.py
+```
+
+It checks the tag, the tree and the hardware report, builds `release` (and each `release_<name>`, one per further LCD Board), checks each image's details, and publishes once `publish` is typed: the Release is public at once. It needs `gh`, logged in. Core's [README](core/README.md#releasing) has the details.
