@@ -5,3 +5,5 @@ __pycache__/
 .pytest_cache/
 bringup/logs/
 bringup/.venv/
+hardware_tests/.venv/
+hardware_tests/logs/

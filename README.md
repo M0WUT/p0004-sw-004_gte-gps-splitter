@@ -7,7 +7,23 @@ The firmware is GTE Core (the [core/](core/) submodule) plus this Instrument's A
 
 ```sh
 git submodule update --init
-pio run -e p0004-pcb-001_v1-gps-splitter
+pio run -e release
 ```
 
-The image is `.pio/build/p0004-pcb-001_v1-gps-splitter/firmware.bin`, to go at 0x08000000. Add `-t upload` to flash it over an STLINK.
+The image is `.pio/build/release/firmware.bin`, to go at 0x08000000. Add `-t upload` to flash it over an STLINK.
+
+`release` is what ships. Any `debug_<description>` env is for a test that can't run on `release`, and changes only what it must (Core's [gte.ini](core/gte.ini)).
+
+## Testing
+
+Every commit is tested as GTE Core's are: Core's hardware tests on this firmware's `release` env (all but those marked `test_app`, which need Core's test Application), plus this Instrument's own in [hardware_tests/](hardware_tests/). The pre-commit hook runs them and commits the result as [hardware_tests/REPORT.html](hardware_tests/REPORT.html). A failing test never blocks a commit, so read the report before pushing. Core's [APPLICATION_SOFTWARE_GUIDE.md](core/APPLICATION_SOFTWARE_GUIDE.md#testing-on-hardware) ("Testing on hardware") and [README](core/README.md#testing) say how it works, including how to run the suite in chunks.
+
+Once per clone:
+
+```sh
+python3 -m venv hardware_tests/.venv
+hardware_tests/.venv/bin/pip install -r hardware_tests/requirements.txt
+git config core.hooksPath core/.githooks
+```
+
+A whole run by hand, from this repo's root: `hardware_tests/.venv/bin/pytest core/hardware_tests hardware_tests`.
