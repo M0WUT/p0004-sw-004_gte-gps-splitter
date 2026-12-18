@@ -7,7 +7,7 @@ The firmware is GTE Core (the [core/](core/) submodule) plus this Instrument's A
 
 ```sh
 git submodule update --init
-cd core && pio run -c ../platformio.ini -e p0004-pcb-001_v1-gps-splitter
+pio run -e p0004-pcb-001_v1-gps-splitter
 ```
 
 The image is `.pio/build/p0004-pcb-001_v1-gps-splitter/firmware.bin`, to go at 0x08000000. Add `-t upload` to flash it over an STLINK.
